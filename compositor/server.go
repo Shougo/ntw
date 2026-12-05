@@ -1,0 +1,257 @@
+package compositor
+
+// #cgo CFLAGS: -DWLR_USE_UNSTABLE
+// #cgo pkg-config: wlroots-0.20 wayland-server
+// #include <stdlib.h>
+// #include <time.h>
+// #include <wayland-server-core.h>
+// #include <wlr/backend.h>
+// #include <wlr/backend/wayland.h>
+// #include <wlr/render/allocator.h>
+// #include <wlr/render/wlr_renderer.h>
+// #include <wlr/types/wlr_compositor.h>
+// #include <wlr/types/wlr_data_device.h>
+// #include <wlr/types/wlr_output.h>
+// #include <wlr/types/wlr_output_layout.h>
+// #include <wlr/types/wlr_scene.h>
+// #include <wlr/types/wlr_subcompositor.h>
+// #include <wlr/util/log.h>
+import "C"
+
+import (
+	"errors"
+	"log"
+	"runtime"
+	"unsafe"
+)
+
+func init() {
+	// wlroots and libwayland are not thread-safe: every call must come from
+	// the thread that runs the event loop. init runs on the main goroutine,
+	// so this pins the main goroutine to the main OS thread.
+	runtime.LockOSThread()
+}
+
+// background is the color shown where no window is drawn (#16404B).
+var background = [4]C.float{0x16 / 255.0, 0x40 / 255.0, 0x4b / 255.0, 1}
+
+// Server owns the Wayland display and every wlroots object.
+// All methods must be called from the main goroutine.
+type Server struct {
+	display     *C.struct_wl_display
+	backend     *C.struct_wlr_backend
+	renderer    *C.struct_wlr_renderer
+	allocator   *C.struct_wlr_allocator
+	layout      *C.struct_wlr_output_layout
+	scene       *C.struct_wlr_scene
+	sceneLayout *C.struct_wlr_scene_output_layout
+
+	outputs   map[*C.struct_wlr_output]*output
+	newOutput *listener
+
+	socket string
+}
+
+type output struct {
+	s     *Server
+	wlr   *C.struct_wlr_output
+	bg    *C.struct_wlr_scene_rect
+	lo    *C.struct_wlr_output_layout_output
+	frame *listener
+	state *listener
+	dtor  *listener
+}
+
+// SetDebug enables wlroots debug logging.
+func SetDebug(debug bool) {
+	level := C.enum_wlr_log_importance(C.WLR_ERROR)
+	if debug {
+		level = C.WLR_DEBUG
+	}
+	C.wlr_log_init(level, nil)
+}
+
+// NewServer creates the display, backend, renderer and the hands-off
+// protocols (compositor, subcompositor, data device). It does not start the
+// backend; call Start for that.
+func NewServer() (*Server, error) {
+	s := &Server{outputs: map[*C.struct_wlr_output]*output{}}
+
+	s.display = C.wl_display_create()
+	if s.display == nil {
+		return nil, errors.New("wl_display_create failed")
+	}
+
+	s.backend = C.wlr_backend_autocreate(C.wl_display_get_event_loop(s.display), nil)
+	if s.backend == nil {
+		s.destroyPartial()
+		return nil, errors.New("wlr_backend_autocreate failed")
+	}
+
+	s.renderer = C.wlr_renderer_autocreate(s.backend)
+	if s.renderer == nil {
+		s.destroyPartial()
+		return nil, errors.New("wlr_renderer_autocreate failed")
+	}
+	C.wlr_renderer_init_wl_display(s.renderer, s.display)
+
+	s.allocator = C.wlr_allocator_autocreate(s.backend, s.renderer)
+	if s.allocator == nil {
+		s.destroyPartial()
+		return nil, errors.New("wlr_allocator_autocreate failed")
+	}
+
+	C.wlr_compositor_create(s.display, 5, s.renderer)
+	C.wlr_subcompositor_create(s.display)
+	C.wlr_data_device_manager_create(s.display)
+
+	s.layout = C.wlr_output_layout_create(s.display)
+	s.scene = C.wlr_scene_create()
+	s.sceneLayout = C.wlr_scene_attach_output_layout(s.scene, s.layout)
+
+	s.newOutput = listen(&s.backend.events.new_output, func(data unsafe.Pointer) {
+		s.handleNewOutput((*C.struct_wlr_output)(data))
+	})
+
+	return s, nil
+}
+
+// Start opens the Wayland socket and starts the backend. It returns the
+// socket name to put in WAYLAND_DISPLAY.
+func (s *Server) Start() (string, error) {
+	sock := C.wl_display_add_socket_auto(s.display)
+	if sock == nil {
+		return "", errors.New("wl_display_add_socket_auto failed")
+	}
+	s.socket = C.GoString(sock)
+
+	if !C.wlr_backend_start(s.backend) {
+		return "", errors.New("wlr_backend_start failed")
+	}
+	return s.socket, nil
+}
+
+// Run runs the event loop until Terminate is called.
+func (s *Server) Run() {
+	C.wl_display_run(s.display)
+}
+
+// Terminate makes Run return. Unlike the other methods it may be called from
+// any goroutine: wl_display_terminate only sets a flag and writes to an
+// eventfd.
+func (s *Server) Terminate() {
+	C.wl_display_terminate(s.display)
+}
+
+// Destroy shuts everything down in the reverse order of creation.
+func (s *Server) Destroy() {
+	C.wl_display_destroy_clients(s.display)
+	s.newOutput.remove()
+	s.destroyPartial()
+}
+
+// destroyPartial frees whatever has been created so far.
+func (s *Server) destroyPartial() {
+	if s.scene != nil {
+		// Destroying the scene frees every node in it, including the
+		// output backgrounds; forget them so output destroy handlers that
+		// run later (from wlr_backend_destroy) do not free them again.
+		for _, o := range s.outputs {
+			o.bg = nil
+		}
+		C.wlr_scene_node_destroy(&s.scene.tree.node)
+		s.scene = nil
+	}
+	if s.allocator != nil {
+		C.wlr_allocator_destroy(s.allocator)
+		s.allocator = nil
+	}
+	if s.renderer != nil {
+		C.wlr_renderer_destroy(s.renderer)
+		s.renderer = nil
+	}
+	if s.backend != nil {
+		// Destroys the outputs too, which runs their destroy handlers.
+		C.wlr_backend_destroy(s.backend)
+		s.backend = nil
+	}
+	if s.display != nil {
+		C.wl_display_destroy(s.display)
+		s.display = nil
+	}
+}
+
+func (s *Server) handleNewOutput(wlrOutput *C.struct_wlr_output) {
+	C.wlr_output_init_render(wlrOutput, s.allocator, s.renderer)
+
+	// The state is passed by pointer and filled in by wlroots, so allocate it
+	// in C memory.
+	state := (*C.struct_wlr_output_state)(C.calloc(1, C.sizeof_struct_wlr_output_state))
+	defer C.free(unsafe.Pointer(state))
+	C.wlr_output_state_init(state)
+	C.wlr_output_state_set_enabled(state, true)
+	if mode := C.wlr_output_preferred_mode(wlrOutput); mode != nil {
+		C.wlr_output_state_set_mode(state, mode)
+	}
+	ok := C.wlr_output_commit_state(wlrOutput, state)
+	C.wlr_output_state_finish(state)
+	if !ok {
+		log.Printf("ntw: failed to enable output %s", C.GoString(wlrOutput.name))
+	}
+
+	o := &output{s: s, wlr: wlrOutput}
+	o.frame = listen(&wlrOutput.events.frame, func(unsafe.Pointer) { o.handleFrame() })
+	o.state = listen(&wlrOutput.events.request_state, func(data unsafe.Pointer) {
+		ev := (*C.struct_wlr_output_event_request_state)(data)
+		C.wlr_output_commit_state(o.wlr, ev.state)
+		o.resizeBackground()
+	})
+	o.dtor = listen(&wlrOutput.events.destroy, func(unsafe.Pointer) { o.handleDestroy() })
+	s.outputs[wlrOutput] = o
+
+	o.lo = C.wlr_output_layout_add_auto(s.layout, wlrOutput)
+	sceneOutput := C.wlr_scene_output_create(s.scene, wlrOutput)
+	C.wlr_scene_output_layout_add_output(s.sceneLayout, o.lo, sceneOutput)
+
+	o.bg = C.wlr_scene_rect_create(&s.scene.tree, 0, 0, &background[0])
+	o.resizeBackground()
+
+	log.Printf("ntw: output %s added", C.GoString(wlrOutput.name))
+}
+
+func (o *output) resizeBackground() {
+	var w, h C.int
+	C.wlr_output_effective_resolution(o.wlr, &w, &h)
+	C.wlr_scene_node_set_position(&o.bg.node, o.lo.x, o.lo.y)
+	C.wlr_scene_rect_set_size(o.bg, w, h)
+}
+
+func (o *output) handleFrame() {
+	sceneOutput := C.wlr_scene_get_scene_output(o.s.scene, o.wlr)
+	if sceneOutput == nil {
+		return
+	}
+	C.wlr_scene_output_commit(sceneOutput, nil)
+
+	var now C.struct_timespec
+	C.clock_gettime(C.CLOCK_MONOTONIC, &now)
+	C.wlr_scene_output_send_frame_done(sceneOutput, &now)
+}
+
+func (o *output) handleDestroy() {
+	log.Printf("ntw: output %s removed", C.GoString(o.wlr.name))
+	o.frame.remove()
+	o.state.remove()
+	o.dtor.remove()
+	if o.bg != nil {
+		C.wlr_scene_node_destroy(&o.bg.node)
+		o.bg = nil
+	}
+	delete(o.s.outputs, o.wlr)
+
+	// In a nested session, closing the window destroys the only output.
+	// Quit then, so the window's close button works.
+	if len(o.s.outputs) == 0 && C.wlr_output_is_wl(o.wlr) {
+		o.s.Terminate()
+	}
+}
