@@ -30,6 +30,9 @@ func main() {
 		log.Fatalf("ntw: %v", err)
 	}
 	os.Setenv("WAYLAND_DISPLAY", sock)
+	// ntw has no XWayland yet. Without this, clients inherit DISPLAY from
+	// the parent session and open their windows there instead.
+	os.Unsetenv("DISPLAY")
 	log.Printf("ntw: running on WAYLAND_DISPLAY=%s", sock)
 
 	if *startup != "" {

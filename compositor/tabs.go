@@ -1,0 +1,73 @@
+package compositor
+
+// tabs is an ordered list with one current item, like the tabs of a
+// workspace. It holds no C types, so it can be tested without cgo.
+type tabs[T comparable] struct {
+	items []T
+	cur   int // index into items; meaningless when items is empty
+}
+
+// current returns the current item and true, or the zero value and false
+// when the list is empty.
+func (t *tabs[T]) current() (T, bool) {
+	if len(t.items) == 0 {
+		var zero T
+		return zero, false
+	}
+	return t.items[t.cur], true
+}
+
+// add inserts v right after the current item and makes it current, as sway
+// does for new windows in a tabbed container.
+func (t *tabs[T]) add(v T) {
+	if len(t.items) == 0 {
+		t.items = []T{v}
+		t.cur = 0
+		return
+	}
+	i := t.cur + 1
+	t.items = append(t.items, v)
+	copy(t.items[i+1:], t.items[i:])
+	t.items[i] = v
+	t.cur = i
+}
+
+// remove deletes v. If v was current, the item before it becomes current
+// (or the new first item when v was first). It reports whether v was found.
+func (t *tabs[T]) remove(v T) bool {
+	i := t.index(v)
+	if i < 0 {
+		return false
+	}
+	t.items = append(t.items[:i], t.items[i+1:]...)
+	switch {
+	case len(t.items) == 0:
+		t.cur = 0
+	case i < t.cur:
+		t.cur--
+	case i == t.cur && t.cur > 0:
+		t.cur--
+	}
+	return true
+}
+
+// next and prev move the current item, wrapping around at the ends.
+func (t *tabs[T]) next() { t.move(1) }
+func (t *tabs[T]) prev() { t.move(-1) }
+
+func (t *tabs[T]) move(d int) {
+	n := len(t.items)
+	if n == 0 {
+		return
+	}
+	t.cur = ((t.cur+d)%n + n) % n
+}
+
+func (t *tabs[T]) index(v T) int {
+	for i, x := range t.items {
+		if x == v {
+			return i
+		}
+	}
+	return -1
+}

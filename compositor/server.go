@@ -1,21 +1,8 @@
 package compositor
 
 // #cgo CFLAGS: -DWLR_USE_UNSTABLE
-// #cgo pkg-config: wlroots-0.20 wayland-server
-// #include <stdlib.h>
-// #include <time.h>
-// #include <wayland-server-core.h>
-// #include <wlr/backend.h>
-// #include <wlr/backend/wayland.h>
-// #include <wlr/render/allocator.h>
-// #include <wlr/render/wlr_renderer.h>
-// #include <wlr/types/wlr_compositor.h>
-// #include <wlr/types/wlr_data_device.h>
-// #include <wlr/types/wlr_output.h>
-// #include <wlr/types/wlr_output_layout.h>
-// #include <wlr/types/wlr_scene.h>
-// #include <wlr/types/wlr_subcompositor.h>
-// #include <wlr/util/log.h>
+// #cgo pkg-config: wlroots-0.20 wayland-server xkbcommon
+// #include "wlr.h"
 import "C"
 
 import (
@@ -45,9 +32,21 @@ type Server struct {
 	layout      *C.struct_wlr_output_layout
 	scene       *C.struct_wlr_scene
 	sceneLayout *C.struct_wlr_scene_output_layout
+	xdgShell    *C.struct_wlr_xdg_shell
+	seat        *C.struct_wlr_seat
 
 	outputs   map[*C.struct_wlr_output]*output
-	newOutput *listener
+	primary   *output // the output windows are shown on
+	keyboards map[*C.struct_wlr_keyboard]*keyboard
+
+	views   tabs[View]
+	focused View
+
+	newOutput    *listener
+	newToplevel  *listener
+	newPopup     *listener
+	newInput     *listener
+	reqSelection *listener
 
 	socket string
 }
@@ -71,11 +70,13 @@ func SetDebug(debug bool) {
 	C.wlr_log_init(level, nil)
 }
 
-// NewServer creates the display, backend, renderer and the hands-off
-// protocols (compositor, subcompositor, data device). It does not start the
-// backend; call Start for that.
+// NewServer creates the display, backend, renderer and the protocols. It
+// does not start the backend; call Start for that.
 func NewServer() (*Server, error) {
-	s := &Server{outputs: map[*C.struct_wlr_output]*output{}}
+	s := &Server{
+		outputs:   map[*C.struct_wlr_output]*output{},
+		keyboards: map[*C.struct_wlr_keyboard]*keyboard{},
+	}
 
 	s.display = C.wl_display_create()
 	if s.display == nil {
@@ -113,6 +114,25 @@ func NewServer() (*Server, error) {
 		s.handleNewOutput((*C.struct_wlr_output)(data))
 	})
 
+	s.xdgShell = C.wlr_xdg_shell_create(s.display, 3)
+	s.newToplevel = listen(&s.xdgShell.events.new_toplevel, func(data unsafe.Pointer) {
+		newXDGView(s, (*C.struct_wlr_xdg_toplevel)(data))
+	})
+	s.newPopup = listen(&s.xdgShell.events.new_popup, func(data unsafe.Pointer) {
+		newXDGPopup((*C.struct_wlr_xdg_popup)(data))
+	})
+
+	seatName := C.CString("seat0")
+	s.seat = C.wlr_seat_create(s.display, seatName)
+	C.free(unsafe.Pointer(seatName))
+	s.reqSelection = listen(&s.seat.events.request_set_selection, func(data unsafe.Pointer) {
+		ev := (*C.struct_wlr_seat_request_set_selection_event)(data)
+		C.wlr_seat_set_selection(s.seat, ev.source, ev.serial)
+	})
+	s.newInput = listen(&s.backend.events.new_input, func(data unsafe.Pointer) {
+		s.handleNewInput((*C.struct_wlr_input_device)(data))
+	})
+
 	return s, nil
 }
 
@@ -145,8 +165,15 @@ func (s *Server) Terminate() {
 
 // Destroy shuts everything down in the reverse order of creation.
 func (s *Server) Destroy() {
+	// Destroys the toplevels, which runs their unmap and destroy handlers
+	// while the seat still exists.
 	C.wl_display_destroy_clients(s.display)
+
 	s.newOutput.remove()
+	s.newToplevel.remove()
+	s.newPopup.remove()
+	s.newInput.remove()
+	s.reqSelection.remove()
 	s.destroyPartial()
 }
 
@@ -171,7 +198,8 @@ func (s *Server) destroyPartial() {
 		s.renderer = nil
 	}
 	if s.backend != nil {
-		// Destroys the outputs too, which runs their destroy handlers.
+		// Destroys the outputs and input devices too, which runs their
+		// destroy handlers.
 		C.wlr_backend_destroy(s.backend)
 		s.backend = nil
 	}
@@ -205,6 +233,9 @@ func (s *Server) handleNewOutput(wlrOutput *C.struct_wlr_output) {
 		ev := (*C.struct_wlr_output_event_request_state)(data)
 		C.wlr_output_commit_state(o.wlr, ev.state)
 		o.resizeBackground()
+		if o == s.primary {
+			s.arrange()
+		}
 	})
 	o.dtor = listen(&wlrOutput.events.destroy, func(unsafe.Pointer) { o.handleDestroy() })
 	s.outputs[wlrOutput] = o
@@ -214,16 +245,32 @@ func (s *Server) handleNewOutput(wlrOutput *C.struct_wlr_output) {
 	C.wlr_scene_output_layout_add_output(s.sceneLayout, o.lo, sceneOutput)
 
 	o.bg = C.wlr_scene_rect_create(&s.scene.tree, 0, 0, &background[0])
+	// Keep the background below the windows created before this output.
+	C.wlr_scene_node_lower_to_bottom(&o.bg.node)
 	o.resizeBackground()
+
+	if s.primary == nil {
+		s.primary = o
+		s.arrange()
+	}
 
 	log.Printf("ntw: output %s added", C.GoString(wlrOutput.name))
 }
 
+// box returns the output's position in the layout and its size.
+func (o *output) box() (x, y, w, h int) {
+	var cw, ch C.int
+	C.wlr_output_effective_resolution(o.wlr, &cw, &ch)
+	return int(o.lo.x), int(o.lo.y), int(cw), int(ch)
+}
+
 func (o *output) resizeBackground() {
-	var w, h C.int
-	C.wlr_output_effective_resolution(o.wlr, &w, &h)
-	C.wlr_scene_node_set_position(&o.bg.node, o.lo.x, o.lo.y)
-	C.wlr_scene_rect_set_size(o.bg, w, h)
+	if o.bg == nil {
+		return
+	}
+	x, y, w, h := o.box()
+	C.wlr_scene_node_set_position(&o.bg.node, C.int(x), C.int(y))
+	C.wlr_scene_rect_set_size(o.bg, C.int(w), C.int(h))
 }
 
 func (o *output) handleFrame() {
@@ -239,6 +286,7 @@ func (o *output) handleFrame() {
 }
 
 func (o *output) handleDestroy() {
+	s := o.s
 	log.Printf("ntw: output %s removed", C.GoString(o.wlr.name))
 	o.frame.remove()
 	o.state.remove()
@@ -247,11 +295,100 @@ func (o *output) handleDestroy() {
 		C.wlr_scene_node_destroy(&o.bg.node)
 		o.bg = nil
 	}
-	delete(o.s.outputs, o.wlr)
+	delete(s.outputs, o.wlr)
+
+	if s.primary == o {
+		s.primary = nil
+		for _, other := range s.outputs {
+			s.primary = other
+			break
+		}
+		s.arrange()
+	}
 
 	// In a nested session, closing the window destroys the only output.
 	// Quit then, so the window's close button works.
-	if len(o.s.outputs) == 0 && C.wlr_output_is_wl(o.wlr) {
-		o.s.Terminate()
+	if len(s.outputs) == 0 && C.wlr_output_is_wl(o.wlr) {
+		s.Terminate()
+	}
+}
+
+// arrange gives every view the size of the primary output and shows only
+// the current one.
+func (s *Server) arrange() {
+	if s.primary != nil {
+		x, y, w, h := s.primary.box()
+		for _, v := range s.views.items {
+			v.Configure(x, y, w, h)
+		}
+	}
+	s.showCurrent()
+}
+
+// showCurrent shows the current view, hides the others and moves the
+// keyboard focus to the current view.
+func (s *Server) showCurrent() {
+	cur, ok := s.views.current()
+	for _, v := range s.views.items {
+		v.SetVisible(v == cur)
+	}
+	if !ok {
+		s.focus(nil)
+		return
+	}
+	s.focus(cur)
+}
+
+func (s *Server) focus(v View) {
+	if s.focused == v {
+		return
+	}
+	if s.focused != nil {
+		s.focused.Activate(false)
+	}
+	s.focused = v
+	if v == nil {
+		C.wlr_seat_keyboard_notify_clear_focus(s.seat)
+		return
+	}
+	v.Activate(true)
+	if kb := C.wlr_seat_get_keyboard(s.seat); kb != nil {
+		C.wlr_seat_keyboard_notify_enter(s.seat, v.Surface(),
+			&kb.keycodes[0], kb.num_keycodes, &kb.modifiers)
+	} else {
+		C.wlr_seat_keyboard_notify_enter(s.seat, v.Surface(), nil, 0, nil)
+	}
+}
+
+// addView is called when a view is mapped.
+func (s *Server) addView(v View) {
+	s.views.add(v)
+	s.arrange()
+}
+
+// removeView is called when a view is unmapped.
+func (s *Server) removeView(v View) {
+	if !s.views.remove(v) {
+		return
+	}
+	if s.focused == v {
+		s.focused = nil
+	}
+	s.showCurrent()
+}
+
+func (s *Server) nextView() {
+	s.views.next()
+	s.showCurrent()
+}
+
+func (s *Server) prevView() {
+	s.views.prev()
+	s.showCurrent()
+}
+
+func (s *Server) closeView() {
+	if v, ok := s.views.current(); ok {
+		v.Close()
 	}
 }
