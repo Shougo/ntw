@@ -5,7 +5,9 @@ package compositor
 import "C"
 
 import (
+	"image"
 	"log"
+	"strconv"
 
 	"github.com/Shougo/ntw/bar"
 )
@@ -18,18 +20,23 @@ var (
 	barDPI    = 96.0
 )
 
-// tabBar is the bar at the top of the primary output.
-type tabBar struct {
-	node   *C.struct_wlr_scene_buffer
-	font   *bar.Font
-	height int // 0 when the font could not be loaded
+// bars are the tab bar at the top of the primary output and the status bar
+// at its bottom, as in sway (titlebars of a tabbed container on top,
+// swaybar at the bottom).
+type bars struct {
+	top, bottom *C.struct_wlr_scene_buffer
+	font        *bar.Font
+	height      int // of each bar; 0 when the font could not be loaded
 }
 
-func newTabBar(s *Server) *tabBar {
-	b := &tabBar{node: C.wlr_scene_buffer_create(&s.scene.tree, nil)}
+func newBars(s *Server) *bars {
+	b := &bars{
+		top:    C.wlr_scene_buffer_create(&s.scene.tree, nil),
+		bottom: C.wlr_scene_buffer_create(&s.scene.tree, nil),
+	}
 	f, err := bar.LoadFont(barFonts, barSizePt, barDPI)
 	if err != nil {
-		log.Printf("ntw: bar disabled: %v", err)
+		log.Printf("ntw: bars disabled: %v", err)
 		return b
 	}
 	b.font = f
@@ -37,19 +44,21 @@ func newTabBar(s *Server) *tabBar {
 	return b
 }
 
-// updateBar redraws the bar from the current tabs. Call it whenever a tab
-// is added, removed, selected or renamed, or the primary output changes.
+// updateBar redraws both bars. Call it whenever a tab is added, removed,
+// selected or renamed, the workspace changes, or the primary output
+// changes.
 func (s *Server) updateBar() {
 	b := s.bar
 	if b == nil || b.font == nil {
 		return
 	}
 	if s.primary == nil {
-		C.wlr_scene_node_set_enabled(&b.node.node, false)
+		C.wlr_scene_node_set_enabled(&b.top.node, false)
+		C.wlr_scene_node_set_enabled(&b.bottom.node, false)
 		return
 	}
+	x, y, w, h := s.primary.box()
 
-	x, y, w, _ := s.primary.box()
 	cur, _ := s.ws.current().current()
 	tabs := make([]bar.Tab, len(s.ws.current().items))
 	for i, v := range s.ws.current().items {
@@ -59,8 +68,18 @@ func (s *Server) updateBar() {
 		}
 		tabs[i] = bar.Tab{Title: title, Focused: v == cur}
 	}
-	img := bar.Render(w, tabs, b.font, bar.DefaultStyle)
+	showImage(b.top, bar.Render(w, tabs, b.font, bar.DefaultStyle), x, y)
 
+	var wss []bar.Workspace
+	for _, n := range s.ws.nonEmpty() {
+		wss = append(wss, bar.Workspace{Name: strconv.Itoa(n), Focused: n == s.ws.number()})
+	}
+	showImage(b.bottom, bar.RenderStatus(w, wss, b.font, bar.DefaultStatusStyle),
+		x, y+h-b.height)
+}
+
+// showImage puts img on node at (x, y) in the layout, above every view.
+func showImage(node *C.struct_wlr_scene_buffer, img *image.RGBA, x, y int) {
 	// The buffer owns a C copy of the pixels; the scene takes its own
 	// reference, so drop ours right away.
 	size := img.Bounds().Size()
@@ -69,19 +88,20 @@ func (s *Server) updateBar() {
 	if buf == nil {
 		return
 	}
-	C.wlr_scene_buffer_set_buffer(b.node, buf)
+	C.wlr_scene_buffer_set_buffer(node, buf)
 	C.wlr_buffer_drop(buf)
 
-	C.wlr_scene_node_set_position(&b.node.node, C.int(x), C.int(y))
-	C.wlr_scene_node_set_enabled(&b.node.node, true)
-	// Views created later are stacked above the bar; keep it on top.
-	C.wlr_scene_node_raise_to_top(&b.node.node)
+	C.wlr_scene_node_set_position(&node.node, C.int(x), C.int(y))
+	C.wlr_scene_node_set_enabled(&node.node, true)
+	// Views created later are stacked above the bars; keep them on top.
+	C.wlr_scene_node_raise_to_top(&node.node)
 }
 
-// barHeight is the space the bar takes at the top of the primary output.
-func (s *Server) barHeight() int {
+// barHeights are the space the top and bottom bars take on the primary
+// output.
+func (s *Server) barHeights() (top, bottom int) {
 	if s.bar == nil {
-		return 0
+		return 0, 0
 	}
-	return s.bar.height
+	return s.bar.height, s.bar.height
 }

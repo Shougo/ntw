@@ -41,7 +41,7 @@ type Server struct {
 	xdgShell    *C.struct_wlr_xdg_shell
 	seat        *C.struct_wlr_seat
 	cursor      *cursor
-	bar         *tabBar
+	bar         *bars
 
 	outputs   map[*C.struct_wlr_output]*output
 	primary   *output // the output windows are shown on
@@ -154,7 +154,7 @@ func NewServer() (*Server, error) {
 	s.layout = C.wlr_output_layout_create(s.display)
 	s.scene = C.wlr_scene_create()
 	s.sceneLayout = C.wlr_scene_attach_output_layout(s.scene, s.layout)
-	s.bar = newTabBar(s)
+	s.bar = newBars(s)
 
 	s.newOutput = listen(&s.backend.events.new_output, func(data unsafe.Pointer) {
 		s.handleNewOutput((*C.struct_wlr_output)(data))
@@ -417,18 +417,18 @@ func (o *output) handleDestroy() {
 }
 
 // viewBox is the area of the primary output left for windows: everything
-// below the bar.
+// between the top and bottom bars.
 func (s *Server) viewBox() (x, y, w, h int, ok bool) {
 	if s.primary == nil {
 		return 0, 0, 0, 0, false
 	}
 	x, y, w, h = s.primary.box()
-	bh := s.barHeight()
-	return x, y + bh, w, max(h-bh, 1), true
+	top, bottom := s.barHeights()
+	return x, y + top, w, max(h-top-bottom, 1), true
 }
 
-// arrange gives every view the size of the primary output below the bar
-// and shows only the current one.
+// arrange gives every view the size of the area between the bars and
+// shows only the current one.
 func (s *Server) arrange() {
 	if x, y, w, h, ok := s.viewBox(); ok {
 		// Views on other workspaces get the size too, so switching

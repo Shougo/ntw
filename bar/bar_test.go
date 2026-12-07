@@ -87,3 +87,34 @@ func TestFaceForFallsBack(t *testing.T) {
 	}
 	Render(100, []Tab{{Title: "端末 ☻ ⚡"}}, f, DefaultStyle)
 }
+
+func TestRenderStatusButtons(t *testing.T) {
+	f := testFont(t)
+	wss := []Workspace{{Name: "1", Focused: true}, {Name: "2"}}
+	img := RenderStatus(400, wss, f, DefaultStatusStyle)
+	if got, want := img.Bounds(), image.Rect(0, 0, 400, Height(f)); got != want {
+		t.Fatalf("bounds = %v, want %v", got, want)
+	}
+
+	w1 := TextWidth("1", f) + 2*buttonPadding + 2
+	mid := Height(f) / 2
+	// Border pixel at the left edge of the first (focused) button.
+	if got, want := img.RGBAAt(0, mid), rgba(DefaultStatusStyle.Focused.Border); got != want {
+		t.Errorf("first button border = %v, want %v", got, want)
+	}
+	// Inside the second (inactive) button, next to its left border.
+	if got, want := img.RGBAAt(w1+1+1, 1), rgba(DefaultStatusStyle.Inactive.Background); got != want {
+		t.Errorf("second button background = %v, want %v", got, want)
+	}
+	// Far right: bar background.
+	if got, want := img.RGBAAt(399, mid), rgba(DefaultStatusStyle.Background); got != want {
+		t.Errorf("bar background = %v, want %v", got, want)
+	}
+}
+
+func TestTextWidthGrows(t *testing.T) {
+	f := testFont(t)
+	if a, b := TextWidth("1", f), TextWidth("10", f); a <= 0 || b <= a {
+		t.Fatalf("widths 1=%d 10=%d", a, b)
+	}
+}
