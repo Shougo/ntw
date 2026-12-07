@@ -42,8 +42,14 @@ func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
 	C.wlr_scene_node_set_enabled(&v.tree.node, false)
 
 	surf := tl.base.surface
-	v.mapL = listen(&surf.events._map, func(unsafe.Pointer) { s.addView(v) })
-	v.unmapL = listen(&surf.events.unmap, func(unsafe.Pointer) { s.removeView(v) })
+	v.mapL = listen(&surf.events._map, func(unsafe.Pointer) {
+		debugf("map: app_id=%q", v.AppID())
+		s.addView(v)
+	})
+	v.unmapL = listen(&surf.events.unmap, func(unsafe.Pointer) {
+		debugf("unmap: app_id=%q", v.AppID())
+		s.removeView(v)
+	})
 	v.commitL = listen(&surf.events.commit, func(unsafe.Pointer) { v.handleCommit() })
 	v.destroyL = listen(&tl.events.destroy, func(unsafe.Pointer) { v.handleDestroy() })
 

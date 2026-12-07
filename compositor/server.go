@@ -61,10 +61,20 @@ type output struct {
 	dtor  *listener
 }
 
-// SetDebug enables wlroots debug logging.
-func SetDebug(debug bool) {
-	level := C.enum_wlr_log_importance(C.WLR_ERROR)
+// debug enables ntw's own debug log (debugf) as well as wlroots'.
+var debug bool
+
+func debugf(format string, args ...any) {
 	if debug {
+		log.Printf("ntw: "+format, args...)
+	}
+}
+
+// SetDebug enables debug logging for ntw and wlroots.
+func SetDebug(on bool) {
+	debug = on
+	level := C.enum_wlr_log_importance(C.WLR_ERROR)
+	if on {
 		level = C.WLR_DEBUG
 	}
 	C.wlr_log_init(level, nil)
@@ -348,11 +358,19 @@ func (s *Server) focus(v View) {
 	}
 	s.focused = v
 	if v == nil {
+		debugf("focus: none")
 		C.wlr_seat_keyboard_notify_clear_focus(s.seat)
 		return
 	}
 	v.Activate(true)
-	if kb := C.wlr_seat_get_keyboard(s.seat); kb != nil {
+	s.enterKeyboard(v)
+}
+
+// enterKeyboard gives the keyboard focus to v's surface.
+func (s *Server) enterKeyboard(v View) {
+	kb := C.wlr_seat_get_keyboard(s.seat)
+	debugf("keyboard enter: app_id=%q seat keyboard=%v", v.AppID(), kb != nil)
+	if kb != nil {
 		C.wlr_seat_keyboard_notify_enter(s.seat, v.Surface(),
 			&kb.keycodes[0], kb.num_keycodes, &kb.modifiers)
 	} else {

@@ -49,6 +49,7 @@ type keyboard struct {
 }
 
 func (s *Server) handleNewInput(dev *C.struct_wlr_input_device) {
+	debugf("new input: type=%d name=%q", dev._type, C.GoString(dev.name))
 	switch dev._type {
 	case C.WLR_INPUT_DEVICE_KEYBOARD:
 		s.addKeyboard(dev)
@@ -58,7 +59,15 @@ func (s *Server) handleNewInput(dev *C.struct_wlr_input_device) {
 	if len(s.keyboards) > 0 {
 		caps |= C.WL_SEAT_CAPABILITY_KEYBOARD
 	}
+	debugf("seat capabilities: %#x", caps)
 	C.wlr_seat_set_capabilities(s.seat, caps)
+
+	// A keyboard can appear after a window got the focus (the nested
+	// backend creates its keyboard late). Enter the focused surface again
+	// so the client learns the keyboard focus with the new keyboard.
+	if dev._type == C.WLR_INPUT_DEVICE_KEYBOARD && s.focused != nil {
+		s.enterKeyboard(s.focused)
+	}
 }
 
 func (s *Server) addKeyboard(dev *C.struct_wlr_input_device) {
@@ -97,6 +106,8 @@ func (k *keyboard) handleKey(ev *C.struct_wlr_keyboard_key_event) {
 	if ev.state == C.WL_KEYBOARD_KEY_STATE_PRESSED && k.runBinding(ev.keycode) {
 		return
 	}
+	debugf("key: code=%d state=%d focused surface=%v",
+		ev.keycode, ev.state, s.seat.keyboard_state.focused_surface != nil)
 	C.wlr_seat_set_keyboard(s.seat, k.kb)
 	C.wlr_seat_keyboard_notify_key(s.seat, ev.time_msec, ev.keycode, C.uint32_t(ev.state))
 }
