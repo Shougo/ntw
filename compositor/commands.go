@@ -142,15 +142,16 @@ func (s *Server) SetMod(name string) error {
 	return nil
 }
 
-// SetInit sets the init file run at startup and by "reload". An empty
-// path or a missing file means: use the default bindings.
+// SetInit sets the init file run at startup and by "reload". With an
+// empty path or a missing file ntw has no key bindings: every binding
+// comes from an init file, so none is hidden in ntw itself. To try ntw
+// without writing one, pass -c examples/init-nested.
 func (s *Server) SetInit(path string) {
 	s.initPath = path
 }
 
-// RunInit runs the init file, or loads the default bindings when there is
-// none. Call it once the IPC socket is listening: the init file talks to
-// ntw through it.
+// RunInit runs the init file. Call it once the IPC socket is listening:
+// the init file talks to ntw through it.
 func (s *Server) RunInit() {
 	s.runInit(false)
 }
@@ -164,12 +165,11 @@ func (s *Server) reload() {
 
 func (s *Server) runInit(reload bool) {
 	if s.initPath == "" {
-		s.loadDefaultBindings()
+		log.Printf("ntw: no init file; no key bindings (Ctrl+Alt+F1..F12 still switch VTs)")
 		return
 	}
 	if _, err := os.Stat(s.initPath); err != nil {
-		log.Printf("ntw: no init file (%v); using default bindings", err)
-		s.loadDefaultBindings()
+		log.Printf("ntw: no init file (%v); no key bindings (Ctrl+Alt+F1..F12 still switch VTs)", err)
 		return
 	}
 	cmd := exec.Command(s.initPath)
@@ -182,8 +182,7 @@ func (s *Server) runInit(reload bool) {
 	// Do not wait here: the init file sends commands back to ntw, which
 	// are run by this same event loop.
 	if err := cmd.Start(); err != nil {
-		log.Printf("ntw: init: %v; using default bindings", err)
-		s.loadDefaultBindings()
+		log.Printf("ntw: init: %v", err)
 		return
 	}
 	go func() {

@@ -127,21 +127,3 @@ func (s *Server) findBinding(held uint32, sym C.xkb_keysym_t) *binding {
 	}
 	return nil
 }
-
-// defaultBindings are used when there is no init file, so a bare ntw (for
-// example nested for testing) can still be driven.
-var defaultBindings = [][]string{
-	{"mod+Return", "spawn", "ghostty --gtk-single-instance=false"},
-	{"mod+j", "tab", "next"},
-	{"mod+k", "tab", "prev"},
-	{"mod+q", "close"},
-	{"mod+Shift+e", "exit"},
-}
-
-func (s *Server) loadDefaultBindings() {
-	for _, d := range defaultBindings {
-		if err := s.bind(d[0], d[1:]); err != nil {
-			panic(err) // the table above is wrong
-		}
-	}
-}

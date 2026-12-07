@@ -97,14 +97,6 @@ func TestBindRejectsUnknownCommand(t *testing.T) {
 	}
 }
 
-func TestDefaultBindingsParse(t *testing.T) {
-	s := &Server{}
-	s.loadDefaultBindings() // panics if the table is wrong
-	if len(s.bindings) != len(defaultBindings) {
-		t.Fatalf("%d bindings, want %d", len(s.bindings), len(defaultBindings))
-	}
-}
-
 func TestRunCommandErrors(t *testing.T) {
 	s := &Server{}
 	if _, err := s.runCommand(nil); err == nil {

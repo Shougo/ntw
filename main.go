@@ -17,7 +17,7 @@ func main() {
 	debug := flag.Bool("d", false, "enable wlroots debug logging")
 	startup := flag.String("s", "", "command to run with sh -c after startup")
 	mod := flag.String("mod", "", "modifier of the key bindings, super or alt; overrides \"set mod\" in the init file")
-	initPath := flag.String("c", defaultInitPath(), "init file run at startup; without one, default bindings are used")
+	initPath := flag.String("c", defaultInitPath(), "init file run at startup and by reload; without one ntw has no key bindings")
 	flag.Parse()
 
 	compositor.SetDebug(*debug)
