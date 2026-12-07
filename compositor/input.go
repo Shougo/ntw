@@ -8,12 +8,6 @@ import (
 	"unsafe"
 )
 
-// Key repeat, from the sway config (repeat_rate 50, repeat_delay 180).
-const (
-	repeatRate  = 50
-	repeatDelay = 180
-)
-
 type keyboard struct {
 	s                       *Server
 	kb                      *C.struct_wlr_keyboard
@@ -27,6 +21,7 @@ func (s *Server) handleNewInput(dev *C.struct_wlr_input_device) {
 		s.addKeyboard(dev)
 	case C.WLR_INPUT_DEVICE_POINTER:
 		s.cursor.attach(dev)
+		s.addPointer(dev)
 	}
 
 	// Always advertise a pointer, as tinywl does: clients cope with a
@@ -49,15 +44,7 @@ func (s *Server) handleNewInput(dev *C.struct_wlr_input_device) {
 
 func (s *Server) addKeyboard(dev *C.struct_wlr_input_device) {
 	kb := C.wlr_keyboard_from_input_device(dev)
-
-	// NULL names: rules, layout and options come from the XKB_DEFAULT_*
-	// environment variables, or the system defaults.
-	ctx := C.xkb_context_new(C.XKB_CONTEXT_NO_FLAGS)
-	keymap := C.xkb_keymap_new_from_names(ctx, nil, C.XKB_KEYMAP_COMPILE_NO_FLAGS)
-	C.wlr_keyboard_set_keymap(kb, keymap)
-	C.xkb_keymap_unref(keymap)
-	C.xkb_context_unref(ctx)
-	C.wlr_keyboard_set_repeat_info(kb, repeatRate, repeatDelay)
+	s.applyKeyboard(kb)
 
 	k := &keyboard{s: s, kb: kb}
 	k.modifiers = listen(&kb.events.modifiers, func(unsafe.Pointer) {

@@ -32,7 +32,15 @@ func init() {
 			}
 			return strings.Join(lines, "\n"), nil
 		}},
-		"set":   {"set mod super|alt", cmdSet},
+		"set":      {"set mod super|alt", cmdSet},
+		"keyboard": {"keyboard xkb [layout L] [variant V] [options O] [model M] [rules R] | keyboard repeat RATE DELAY", cmdKeyboard},
+		"touchpad": {"touchpad [accel -1..1] [tap on|off] [dwt on|off] [natural-scroll on|off]", func(s *Server, args []string) (string, error) {
+			kv, err := keyValues(args, "accel", "tap", "dwt", "natural-scroll")
+			if err != nil {
+				return "", err
+			}
+			return "", s.setTouchpad(kv)
+		}},
 		"spawn": {"spawn SHELL-COMMAND", cmdSpawn},
 		"tab":   {"tab next|prev|move left|move right", cmdTab},
 		"close": {"close", func(s *Server, _ []string) (string, error) {
@@ -104,6 +112,30 @@ func cmdSet(s *Server, args []string) (string, error) {
 	}
 	s.mod = m
 	return "", nil
+}
+
+func cmdKeyboard(s *Server, args []string) (string, error) {
+	if len(args) == 0 {
+		return "", fmt.Errorf("want xkb or repeat")
+	}
+	switch args[0] {
+	case "xkb":
+		kv, err := keyValues(args[1:], "rules", "model", "layout", "variant", "options")
+		if err != nil {
+			return "", err
+		}
+		n := s.xkb
+		n.set(kv)
+		return "", s.setXKB(n)
+	case "repeat":
+		r, err := parseRepeat(args[1:])
+		if err != nil {
+			return "", err
+		}
+		s.setRepeat(r)
+		return "", nil
+	}
+	return "", fmt.Errorf("want xkb or repeat, not %q", args[0])
 }
 
 func cmdSpawn(_ *Server, args []string) (string, error) {

@@ -8,6 +8,12 @@
 
 c() { ntwctl "$@"; }
 
+# Input, from the sway config. These apply to keyboards and touchpads that
+# are already there and to those plugged in later.
+c keyboard xkb layout us options ctrl:nocaps,altwin:swap_lalt_lwin
+c keyboard repeat 50 180
+c touchpad accel 0.5 tap on dwt on natural-scroll off
+
 c set mod super
 
 c bind mod+Return       spawn ghostty

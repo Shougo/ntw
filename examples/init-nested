@@ -19,6 +19,11 @@ term_class=com.mitchellh.ghostty.ntw
 
 c set mod alt
 
+# Key repeat is done by the clients with the values ntw sends, so it is set
+# here too. The keymap and the touchpad are not: the parent forwards its
+# modifier state and configures its own touchpad.
+c keyboard repeat 50 180
+
 c bind mod+Return  spawn ghostty --class=$term_class
 c bind mod+q       close
 c bind mod+j       tab next

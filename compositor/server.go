@@ -1,7 +1,7 @@
 package compositor
 
 // #cgo CFLAGS: -DWLR_USE_UNSTABLE
-// #cgo pkg-config: wlroots-0.20 wayland-server xkbcommon
+// #cgo pkg-config: wlroots-0.20 wayland-server xkbcommon libinput
 // #include "wlr.h"
 // #include "bridge.h"
 import "C"
@@ -46,6 +46,13 @@ type Server struct {
 	outputs   map[*C.struct_wlr_output]*output
 	primary   *output // the output windows are shown on
 	keyboards map[*C.struct_wlr_keyboard]*keyboard
+	pointers  map[*C.struct_wlr_input_device]struct{}
+
+	// Input settings from the "keyboard" and "touchpad" commands. They
+	// apply to devices present now and to devices added later.
+	xkb      xkbNames
+	repeat   repeat
+	touchpad touchpadConfig
 
 	views   tabs[View]
 	focused View
@@ -104,6 +111,8 @@ func NewServer() (*Server, error) {
 	s := &Server{
 		outputs:   map[*C.struct_wlr_output]*output{},
 		keyboards: map[*C.struct_wlr_keyboard]*keyboard{},
+		pointers:  map[*C.struct_wlr_input_device]struct{}{},
+		repeat:    defaultRepeat,
 		mod:       C.WLR_MODIFIER_LOGO,
 	}
 
