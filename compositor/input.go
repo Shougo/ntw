@@ -19,8 +19,10 @@ const (
 	repeatRate  = 50
 	repeatDelay = 180
 
-	// terminal is started by mod+Return.
-	terminal = "ghostty"
+	// terminal is started by mod+Return. --gtk-single-instance=false makes
+	// it open its window in ntw even when another ghostty is already
+	// running (in the parent session, when ntw is nested).
+	terminal = "ghostty --gtk-single-instance=false"
 )
 
 // bindingMods are the modifiers that take part in matching a binding.
@@ -128,6 +130,7 @@ func (k *keyboard) runBinding(keycode C.uint32_t) bool {
 		sym = C.xkb_keysym_to_lower(sym)
 		for _, b := range bindings {
 			if b.mods == mods && b.sym == sym {
+				debugf("binding: mods=%#x sym=%#x", mods, uint32(sym))
 				b.action(k.s)
 				return true
 			}

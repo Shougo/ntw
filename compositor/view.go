@@ -83,6 +83,7 @@ func (v *xdgView) handleCommit() {
 }
 
 func (v *xdgView) handleDestroy() {
+	debugf("destroy: app_id=%q", v.AppID())
 	v.mapL.remove()
 	v.unmapL.remove()
 	v.commitL.remove()

@@ -116,6 +116,13 @@ func NewServer() (*Server, error) {
 	C.wlr_subcompositor_create(s.display)
 	C.wlr_data_device_manager_create(s.display)
 
+	// presentation-time tells clients when frames were shown and at what
+	// refresh rate; the scene sends the feedback. Without it GTK 4 derives
+	// the frame interval from wl_output's refresh, which is 0 on nested
+	// outputs (the Wayland backend rejects any other value), and ghostty
+	// crashed with SIGFPE in its frame callback.
+	C.wlr_presentation_create(s.display, s.backend, 2)
+
 	s.layout = C.wlr_output_layout_create(s.display)
 	s.scene = C.wlr_scene_create()
 	s.sceneLayout = C.wlr_scene_attach_output_layout(s.scene, s.layout)
