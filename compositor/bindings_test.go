@@ -116,3 +116,21 @@ func TestRunCommandErrors(t *testing.T) {
 		t.Error("set mod hyper succeeded")
 	}
 }
+
+func TestWorkspaceCommandErrors(t *testing.T) {
+	s := &Server{}
+	for _, args := range [][]string{
+		{"workspace"},
+		{"workspace", "0"},
+		{"workspace", "11"},
+		{"workspace", "sideways"},
+		{"tab", "move", "workspace", "x"},
+	} {
+		if _, err := s.runCommand(args); err == nil {
+			t.Errorf("%q succeeded", args)
+		}
+	}
+	if n, err := workspaceNumber("10"); err != nil || n != 10 {
+		t.Errorf("workspaceNumber(10) = %d, %v", n, err)
+	}
+}

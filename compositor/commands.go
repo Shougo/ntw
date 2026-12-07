@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 
 	"github.com/Shougo/ntw/ipc"
@@ -41,8 +42,9 @@ func init() {
 			}
 			return "", s.setTouchpad(kv)
 		}},
-		"spawn": {"spawn SHELL-COMMAND", cmdSpawn},
-		"tab":   {"tab next|prev|move left|move right", cmdTab},
+		"spawn":     {"spawn SHELL-COMMAND", cmdSpawn},
+		"tab":       {"tab next|prev|move left|move right|move workspace N", cmdTab},
+		"workspace": {"workspace N|next|prev", cmdWorkspace},
 		"close": {"close", func(s *Server, _ []string) (string, error) {
 			s.closeView()
 			return "", nil
@@ -114,6 +116,34 @@ func cmdSet(s *Server, args []string) (string, error) {
 	return "", nil
 }
 
+func cmdWorkspace(s *Server, args []string) (string, error) {
+	if len(args) != 1 {
+		return "", fmt.Errorf("want a number, next or prev")
+	}
+	switch args[0] {
+	case "next":
+		s.stepWorkspace(1)
+	case "prev":
+		s.stepWorkspace(-1)
+	default:
+		n, err := workspaceNumber(args[0])
+		if err != nil {
+			return "", err
+		}
+		s.switchWorkspace(n)
+	}
+	return "", nil
+}
+
+// workspaceNumber parses a workspace number from 1 to numWorkspaces.
+func workspaceNumber(s string) (int, error) {
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 1 || n > numWorkspaces {
+		return 0, fmt.Errorf("workspace wants a number from 1 to %d, not %q", numWorkspaces, s)
+	}
+	return n, nil
+}
+
 func cmdKeyboard(s *Server, args []string) (string, error) {
 	if len(args) == 0 {
 		return "", fmt.Errorf("want xkb or repeat")
@@ -157,6 +187,14 @@ func cmdTab(s *Server, args []string) (string, error) {
 	case "move right":
 		s.moveView(1)
 	default:
+		if len(args) == 3 && args[0] == "move" && args[1] == "workspace" {
+			n, err := workspaceNumber(args[2])
+			if err != nil {
+				return "", err
+			}
+			s.moveViewToWorkspace(n)
+			return "", nil
+		}
 		return "", fmt.Errorf("unknown tab command %q", strings.Join(args, " "))
 	}
 	return "", nil

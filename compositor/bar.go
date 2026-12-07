@@ -50,9 +50,9 @@ func (s *Server) updateBar() {
 	}
 
 	x, y, w, _ := s.primary.box()
-	cur, _ := s.views.current()
-	tabs := make([]bar.Tab, len(s.views.items))
-	for i, v := range s.views.items {
+	cur, _ := s.ws.current().current()
+	tabs := make([]bar.Tab, len(s.ws.current().items))
+	for i, v := range s.ws.current().items {
 		title := v.Title()
 		if title == "" {
 			title = v.AppID()

@@ -54,7 +54,7 @@ type Server struct {
 	repeat   repeat
 	touchpad touchpadConfig
 
-	views   tabs[View]
+	ws      workspaces[View]
 	focused View
 
 	mod       uint32 // the modifier "mod" stands for in key bindings
@@ -431,20 +431,18 @@ func (s *Server) viewBox() (x, y, w, h int, ok bool) {
 // and shows only the current one.
 func (s *Server) arrange() {
 	if x, y, w, h, ok := s.viewBox(); ok {
-		for _, v := range s.views.items {
-			v.Configure(x, y, w, h)
-		}
+		// Views on other workspaces get the size too, so switching
+		// workspaces shows them at the right size at once.
+		s.ws.all(func(v View) { v.Configure(x, y, w, h) })
 	}
 	s.showCurrent()
 }
 
-// showCurrent shows the current view, hides the others and moves the
-// keyboard focus to the current view.
+// showCurrent shows the current view of the current workspace, hides every
+// other view and moves the keyboard focus to the current view.
 func (s *Server) showCurrent() {
-	cur, ok := s.views.current()
-	for _, v := range s.views.items {
-		v.SetVisible(v == cur)
-	}
+	cur, ok := s.ws.current().current()
+	s.ws.all(func(v View) { v.SetVisible(v == cur) })
 	if !ok {
 		s.focus(nil)
 	} else {
@@ -495,42 +493,70 @@ func (s *Server) enterKeyboard(v View) {
 	}
 }
 
-// addView is called when a view is mapped.
+// addView is called when a view is mapped. It opens on the workspace on
+// screen.
 func (s *Server) addView(v View) {
-	s.views.add(v)
+	s.ws.add(v)
 	s.arrange()
 }
 
 // removeView is called when a view is unmapped.
 func (s *Server) removeView(v View) {
-	if !s.views.remove(v) {
+	found, onCurrent := s.ws.remove(v)
+	if !found {
 		return
 	}
 	if s.focused == v {
 		s.focused = nil
 	}
-	s.showCurrent()
+	if onCurrent {
+		s.showCurrent()
+	} else {
+		s.updateBar() // the workspace list may have lost an entry
+	}
 }
 
 func (s *Server) nextView() {
-	s.views.next()
+	s.ws.current().next()
 	s.showCurrent()
 }
 
 func (s *Server) prevView() {
-	s.views.prev()
+	s.ws.current().prev()
 	s.showCurrent()
 }
 
 // moveView moves the current tab d places in the bar (-1: left, 1: right).
 func (s *Server) moveView(d int) {
-	if s.views.moveCurrent(d) {
+	if s.ws.current().moveCurrent(d) {
 		s.updateBar()
 	}
 }
 
+// switchWorkspace shows workspace n (1-based).
+func (s *Server) switchWorkspace(n int) {
+	if s.ws.switchTo(n) {
+		s.showCurrent()
+	}
+}
+
+// stepWorkspace shows the next (1) or previous (-1) workspace with windows.
+func (s *Server) stepWorkspace(d int) {
+	if s.ws.step(d) {
+		s.showCurrent()
+	}
+}
+
+// moveViewToWorkspace sends the current tab to workspace n (1-based). The
+// workspace on screen stays, as with sway's "move container to workspace".
+func (s *Server) moveViewToWorkspace(n int) {
+	if s.ws.moveCurrentTo(n) {
+		s.showCurrent()
+	}
+}
+
 func (s *Server) closeView() {
-	if v, ok := s.views.current(); ok {
+	if v, ok := s.ws.current().current(); ok {
 		v.Close()
 	}
 }
