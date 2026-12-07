@@ -64,6 +64,7 @@ type Server struct {
 	newPopup     *listener
 	newInput     *listener
 	reqSelection *listener
+	reqPrimary   *listener
 
 	socket string
 }
@@ -165,6 +166,20 @@ func NewServer() (*Server, error) {
 		ev := (*C.struct_wlr_seat_request_set_selection_event)(data)
 		C.wlr_seat_set_selection(s.seat, ev.source, ev.serial)
 	})
+
+	// Primary selection: select to copy, middle click to paste.
+	C.wlr_primary_selection_v1_device_manager_create(s.display)
+	s.reqPrimary = listen(&s.seat.events.request_set_primary_selection, func(data unsafe.Pointer) {
+		ev := (*C.struct_wlr_seat_request_set_primary_selection_event)(data)
+		C.wlr_seat_set_primary_selection(s.seat, ev.source, ev.serial)
+	})
+
+	// Data control lets clipboard tools (wl-copy, wl-paste --watch,
+	// clipboard managers) read and set both selections without a window.
+	// Offer the current protocol and its deprecated wlr predecessor, which
+	// older tools still use.
+	C.wlr_ext_data_control_manager_v1_create(s.display, 1)
+	C.wlr_data_control_manager_v1_create(s.display)
 	s.cursor = newCursor(s)
 	s.newInput = listen(&s.backend.events.new_input, func(data unsafe.Pointer) {
 		s.handleNewInput((*C.struct_wlr_input_device)(data))
@@ -247,6 +262,7 @@ func (s *Server) Destroy() {
 	s.newPopup.remove()
 	s.newInput.remove()
 	s.reqSelection.remove()
+	s.reqPrimary.remove()
 	s.cursor.destroy()
 	// Output destroy handlers run later (from wlr_backend_destroy) and
 	// call arrange; it must not touch the destroyed cursor.

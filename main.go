@@ -39,6 +39,11 @@ func main() {
 		s.Destroy()
 		log.Fatalf("ntw: %v", err)
 	}
+	// When nested, keep the parent's display for programs that need to
+	// reach the parent session, such as examples/clipboard-from-parent.
+	if parent := os.Getenv("WAYLAND_DISPLAY"); parent != "" {
+		os.Setenv("NTW_PARENT_WAYLAND_DISPLAY", parent)
+	}
 	os.Setenv("WAYLAND_DISPLAY", sock)
 	// ntw has no XWayland yet. Without this, clients inherit DISPLAY from
 	// the parent session and open their windows there instead.
