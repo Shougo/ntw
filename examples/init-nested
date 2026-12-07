@@ -1,19 +1,25 @@
 #!/bin/sh
 # Init file for trying ntw nested inside sway:
 #
-#	./ntw -c examples/init-nested
+#	PATH=$PWD:$PATH ./ntw -c examples/init-nested
 #
 # Under the sway config, which swaps left Alt and left Super, the physical
 # Super key reaches the nested ntw as Alt (the nested backend forwards
-# sway's modifier state), so "mod" is alt here. ghostty is started with
-# --gtk-single-instance=false because the ghostty already running in sway
-# would otherwise open the window in sway instead of in ntw.
+# sway's modifier state), so "mod" is alt here.
+#
+# ghostty runs as a single instance per GTK application ID: a new ghostty
+# asks the running one to open the window. The ghostty already running in
+# sway would open it in sway, so ntw gets its own ghostty under another ID
+# (--class). Opening a window then only asks that instance and is fast,
+# instead of starting GTK from scratch with --gtk-single-instance=false.
 
 c() { ntwctl "$@"; }
 
+term_class=com.mitchellh.ghostty.ntw
+
 c set mod alt
 
-c bind mod+Return  spawn ghostty --gtk-single-instance=false
+c bind mod+Return  spawn ghostty --class=$term_class
 c bind mod+q       close
 c bind mod+j       tab next
 c bind mod+k       tab prev
@@ -23,3 +29,8 @@ c bind mod+Shift+Left  tab move left
 c bind mod+Shift+Right tab move right
 c bind mod+Shift+c reload
 c bind mod+Shift+e exit
+
+# Start the instance once; a reload must not start a second one.
+if [ -z "$NTW_RELOAD" ]; then
+	ghostty --class=$term_class --initial-window=false &
+fi
