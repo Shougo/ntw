@@ -108,10 +108,23 @@ func (k *keyboard) runBinding(keycode C.uint32_t) bool {
 	// Ignore lock modifiers such as NumLock (Mod2) and CapsLock.
 	held := uint32(C.wlr_keyboard_get_modifiers(k.kb)) & bindingMods
 
-	// libinput keycodes are offset by 8 from xkb keycodes.
+	// Try the keysyms the key produces now, then those of its first
+	// level. The second step lets "mod+Shift+1" match although Shift
+	// turns the 1 key into "exclam" on a US layout; sway matches the same
+	// way. libinput keycodes are offset by 8 from xkb keycodes.
+	code := keycode + 8
 	var syms *C.xkb_keysym_t
-	n := C.xkb_state_key_get_syms(k.kb.xkb_state, keycode+8, &syms)
-	for _, sym := range unsafe.Slice(syms, int(n)) {
+	n := C.xkb_state_key_get_syms(k.kb.xkb_state, code, &syms)
+	if k.runBindingFor(held, unsafe.Slice(syms, int(n))) {
+		return true
+	}
+	layout := C.xkb_state_key_get_layout(k.kb.xkb_state, code)
+	n = C.xkb_keymap_key_get_syms_by_level(k.kb.keymap, code, layout, 0, &syms)
+	return k.runBindingFor(held, unsafe.Slice(syms, int(n)))
+}
+
+func (k *keyboard) runBindingFor(held uint32, syms []C.xkb_keysym_t) bool {
+	for _, sym := range syms {
 		sym = C.xkb_keysym_to_lower(sym)
 		if b := k.s.findBinding(held, sym); b != nil {
 			debugf("binding: %s -> %q", b.keys, b.args)
