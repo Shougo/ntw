@@ -3,13 +3,18 @@ package compositor
 // #cgo CFLAGS: -DWLR_USE_UNSTABLE
 // #cgo pkg-config: wlroots-0.20 wayland-server xkbcommon
 // #include "wlr.h"
+// #include "bridge.h"
 import "C"
 
 import (
 	"errors"
 	"log"
+	"os"
 	"runtime"
+	"runtime/cgo"
 	"unsafe"
+
+	"github.com/Shougo/ntw/ipc"
 )
 
 func init() {
@@ -43,6 +48,15 @@ type Server struct {
 
 	views   tabs[View]
 	focused View
+
+	mod       uint32 // the modifier "mod" stands for in key bindings
+	modLocked bool   // set by -mod; "set mod" is then ignored
+	bindings  []binding
+	initPath  string
+
+	ipc       *ipc.Server
+	ipcSource *C.struct_wl_event_source
+	ipcHandle cgo.Handle
 
 	newOutput    *listener
 	newToplevel  *listener
@@ -88,6 +102,7 @@ func NewServer() (*Server, error) {
 	s := &Server{
 		outputs:   map[*C.struct_wlr_output]*output{},
 		keyboards: map[*C.struct_wlr_keyboard]*keyboard{},
+		mod:       C.WLR_MODIFIER_LOGO,
 	}
 
 	s.display = C.wl_display_create()
@@ -184,8 +199,44 @@ func (s *Server) Terminate() {
 	C.wl_display_terminate(s.display)
 }
 
+// ListenIPC opens the ntwctl socket and sets NTW_SOCK for the processes
+// ntw starts. Requests are run on the event loop, between Wayland events.
+func (s *Server) ListenIPC() error {
+	path, err := ipc.SocketPath(s.socket)
+	if err != nil {
+		return err
+	}
+	srv, err := ipc.Listen(path)
+	if err != nil {
+		return err
+	}
+	s.ipc = srv
+	s.ipcHandle = cgo.NewHandle(func() {
+		for _, call := range srv.Pending() {
+			out, err := s.runCommand(call.Args)
+			if err != nil {
+				call.Reply(ipc.Response{Output: out, Error: err.Error()})
+				continue
+			}
+			call.Reply(ipc.Response{OK: true, Output: out})
+		}
+	})
+	s.ipcSource = C.ntw_event_loop_add_fd(C.wl_display_get_event_loop(s.display),
+		C.int(srv.WakeFD()), C.uintptr_t(s.ipcHandle))
+	os.Setenv(ipc.SocketEnv, path)
+	log.Printf("ntw: %s=%s", ipc.SocketEnv, path)
+	return nil
+}
+
 // Destroy shuts everything down in the reverse order of creation.
 func (s *Server) Destroy() {
+	if s.ipc != nil {
+		C.wl_event_source_remove(s.ipcSource)
+		s.ipcHandle.Delete()
+		s.ipc.Close()
+		s.ipc = nil
+	}
+
 	// Destroys the toplevels, which runs their unmap and destroy handlers
 	// while the seat still exists.
 	C.wl_display_destroy_clients(s.display)

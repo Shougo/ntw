@@ -17,6 +17,17 @@ void ntw_listener_remove(struct ntw_listener *nl) {
 	wl_list_remove(&nl->l.link);
 }
 
+static int ntw_fd_ready(int fd, uint32_t mask, void *data) {
+	ntwFdReady((uintptr_t)data);
+	return 0;
+}
+
+struct wl_event_source *ntw_event_loop_add_fd(struct wl_event_loop *loop,
+		int fd, uintptr_t handle) {
+	return wl_event_loop_add_fd(loop, fd, WL_EVENT_READABLE, ntw_fd_ready,
+		(void *)handle);
+}
+
 struct wl_signal *ntw_signal_new(void) {
 	struct wl_signal *sig = calloc(1, sizeof(*sig));
 	if (sig != NULL) {

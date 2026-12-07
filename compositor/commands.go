@@ -1,0 +1,206 @@
+package compositor
+
+import (
+	"fmt"
+	"log"
+	"os"
+	"os/exec"
+	"strings"
+
+	"github.com/Shougo/ntw/ipc"
+)
+
+// A command is what ntwctl sends and what a key binding runs. It returns
+// text for ntwctl to print.
+type command struct {
+	usage string
+	run   func(s *Server, args []string) (string, error)
+}
+
+var commands map[string]command
+
+func init() {
+	// Assigned in init because "bind" refers to the commands table.
+	commands = map[string]command{
+		"version": {"version N", cmdVersion},
+		"bind":    {"bind KEYS COMMAND [ARGS...]", cmdBind},
+		"unbind":  {"unbind KEYS", cmdUnbind},
+		"bindings": {"bindings", func(s *Server, _ []string) (string, error) {
+			var lines []string
+			for _, b := range s.bindings {
+				lines = append(lines, b.keys+"\t"+strings.Join(b.args, " "))
+			}
+			return strings.Join(lines, "\n"), nil
+		}},
+		"set":   {"set mod super|alt", cmdSet},
+		"spawn": {"spawn SHELL-COMMAND", cmdSpawn},
+		"tab":   {"tab next|prev", cmdTab},
+		"close": {"close", func(s *Server, _ []string) (string, error) {
+			s.closeView()
+			return "", nil
+		}},
+		"exit": {"exit", func(s *Server, _ []string) (string, error) {
+			s.Terminate()
+			return "", nil
+		}},
+		"reload": {"reload", func(s *Server, _ []string) (string, error) {
+			s.reload()
+			return "", nil
+		}},
+	}
+}
+
+// runCommand runs one command. It must run on the event loop thread.
+func (s *Server) runCommand(args []string) (string, error) {
+	if len(args) == 0 {
+		return "", fmt.Errorf("no command")
+	}
+	c, ok := commands[args[0]]
+	if !ok {
+		return "", fmt.Errorf("unknown command %q", args[0])
+	}
+	out, err := c.run(s, args[1:])
+	if err != nil {
+		return out, fmt.Errorf("%v (usage: %s)", err, c.usage)
+	}
+	return out, nil
+}
+
+func cmdVersion(_ *Server, args []string) (string, error) {
+	if len(args) != 1 {
+		return "", fmt.Errorf("want one argument")
+	}
+	if args[0] != fmt.Sprint(ipc.Version) {
+		return "", fmt.Errorf("ntwctl speaks protocol %s, ntw speaks %d; rebuild both", args[0], ipc.Version)
+	}
+	return "", nil
+}
+
+func cmdBind(s *Server, args []string) (string, error) {
+	if len(args) < 2 {
+		return "", fmt.Errorf("want keys and a command")
+	}
+	return "", s.bind(args[0], args[1:])
+}
+
+func cmdUnbind(s *Server, args []string) (string, error) {
+	if len(args) != 1 {
+		return "", fmt.Errorf("want keys")
+	}
+	return "", s.unbind(args[0])
+}
+
+func cmdSet(s *Server, args []string) (string, error) {
+	if len(args) != 2 || args[0] != "mod" {
+		return "", fmt.Errorf("unknown setting")
+	}
+	m, ok := modNames[args[1]]
+	if !ok {
+		return "", fmt.Errorf("unknown modifier %q", args[1])
+	}
+	if s.modLocked {
+		debugf("set mod %s ignored: -mod was given", args[1])
+		return "", nil
+	}
+	s.mod = m
+	return "", nil
+}
+
+func cmdSpawn(_ *Server, args []string) (string, error) {
+	if len(args) == 0 {
+		return "", fmt.Errorf("want a command")
+	}
+	spawn(strings.Join(args, " "))
+	return "", nil
+}
+
+func cmdTab(s *Server, args []string) (string, error) {
+	if len(args) != 1 {
+		return "", fmt.Errorf("want next or prev")
+	}
+	switch args[0] {
+	case "next":
+		s.nextView()
+	case "prev":
+		s.prevView()
+	default:
+		return "", fmt.Errorf("want next or prev, not %q", args[0])
+	}
+	return "", nil
+}
+
+// SetMod sets the binding modifier from the -mod flag. It wins over
+// "set mod" in the init file, so a nested test session can use another
+// modifier than the real session without editing the init file.
+func (s *Server) SetMod(name string) error {
+	m, ok := modNames[name]
+	if !ok {
+		return fmt.Errorf("unknown modifier %q (want super or alt)", name)
+	}
+	s.mod = m
+	s.modLocked = true
+	return nil
+}
+
+// SetInit sets the init file run at startup and by "reload". An empty
+// path or a missing file means: use the default bindings.
+func (s *Server) SetInit(path string) {
+	s.initPath = path
+}
+
+// RunInit runs the init file, or loads the default bindings when there is
+// none. Call it once the IPC socket is listening: the init file talks to
+// ntw through it.
+func (s *Server) RunInit() {
+	s.runInit(false)
+}
+
+// reload forgets the bindings and runs the init file again, with
+// NTW_RELOAD=1 so it can skip starting programs a second time.
+func (s *Server) reload() {
+	s.bindings = nil
+	s.runInit(true)
+}
+
+func (s *Server) runInit(reload bool) {
+	if s.initPath == "" {
+		s.loadDefaultBindings()
+		return
+	}
+	if _, err := os.Stat(s.initPath); err != nil {
+		log.Printf("ntw: no init file (%v); using default bindings", err)
+		s.loadDefaultBindings()
+		return
+	}
+	cmd := exec.Command(s.initPath)
+	cmd.Stdout = os.Stderr
+	cmd.Stderr = os.Stderr
+	cmd.Env = os.Environ()
+	if reload {
+		cmd.Env = append(cmd.Env, "NTW_RELOAD=1")
+	}
+	// Do not wait here: the init file sends commands back to ntw, which
+	// are run by this same event loop.
+	if err := cmd.Start(); err != nil {
+		log.Printf("ntw: init: %v; using default bindings", err)
+		s.loadDefaultBindings()
+		return
+	}
+	go func() {
+		if err := cmd.Wait(); err != nil {
+			log.Printf("ntw: init: %v", err)
+		}
+	}()
+}
+
+// spawn runs cmd with sh -c and does not wait for it.
+func spawn(cmd string) {
+	c := exec.Command("/bin/sh", "-c", cmd)
+	c.Stdout = os.Stdout
+	c.Stderr = os.Stderr
+	if err := c.Start(); err != nil {
+		log.Printf("ntw: %s: %v", cmd, err)
+		return
+	}
+	go c.Wait() // reap the child
+}

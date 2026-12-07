@@ -1,0 +1,147 @@
+package compositor
+
+// #include "wlr.h"
+import "C"
+
+import (
+	"fmt"
+	"strings"
+	"unsafe"
+)
+
+// bindingMods are the modifiers that take part in matching a binding.
+const bindingMods = C.WLR_MODIFIER_SHIFT | C.WLR_MODIFIER_CTRL |
+	C.WLR_MODIFIER_ALT | C.WLR_MODIFIER_LOGO
+
+// modNames are the names "set mod" accepts.
+var modNames = map[string]uint32{
+	"super": C.WLR_MODIFIER_LOGO,
+	"alt":   C.WLR_MODIFIER_ALT,
+}
+
+// keyModNames are the modifier names allowed in a key spec. "mod" is not
+// here: it stands for the current mod and is resolved when a key is
+// pressed, so "set mod" also changes bindings made before it.
+var keyModNames = map[string]uint32{
+	"super":   C.WLR_MODIFIER_LOGO,
+	"logo":    C.WLR_MODIFIER_LOGO,
+	"mod4":    C.WLR_MODIFIER_LOGO,
+	"alt":     C.WLR_MODIFIER_ALT,
+	"mod1":    C.WLR_MODIFIER_ALT,
+	"ctrl":    C.WLR_MODIFIER_CTRL,
+	"control": C.WLR_MODIFIER_CTRL,
+	"shift":   C.WLR_MODIFIER_SHIFT,
+}
+
+// binding runs args (an ntwctl command) when its keys are pressed.
+type binding struct {
+	keys   string // as written, for messages
+	mods   uint32 // modifiers other than "mod"
+	useMod bool   // the spec contains "mod"
+	sym    C.xkb_keysym_t
+	args   []string
+}
+
+// effectiveMods is the set of modifiers that must be held.
+func (s *Server) effectiveMods(b *binding) uint32 {
+	if b.useMod {
+		return b.mods | s.mod
+	}
+	return b.mods
+}
+
+// parseKeys parses a key spec such as "mod+Shift+Return" or
+// "XF86AudioMute". Modifier names are case-insensitive; the key is an
+// xkb keysym name, also case-insensitive.
+func parseKeys(spec string) (mods uint32, useMod bool, sym C.xkb_keysym_t, err error) {
+	parts := strings.Split(spec, "+")
+	for _, p := range parts[:len(parts)-1] {
+		name := strings.ToLower(p)
+		if name == "mod" {
+			useMod = true
+			continue
+		}
+		m, ok := keyModNames[name]
+		if !ok {
+			return 0, false, 0, fmt.Errorf("unknown modifier %q in %q", p, spec)
+		}
+		mods |= m
+	}
+	key := parts[len(parts)-1]
+	if key == "" {
+		return 0, false, 0, fmt.Errorf("no key in %q", spec)
+	}
+	ckey := C.CString(key)
+	defer C.free(unsafe.Pointer(ckey))
+	sym = C.xkb_keysym_from_name(ckey, C.XKB_KEYSYM_CASE_INSENSITIVE)
+	if sym == C.XKB_KEY_NoSymbol {
+		return 0, false, 0, fmt.Errorf("unknown key %q in %q", key, spec)
+	}
+	return mods, useMod, C.xkb_keysym_to_lower(sym), nil
+}
+
+// bind adds a binding, replacing one with the same keys.
+func (s *Server) bind(spec string, args []string) error {
+	mods, useMod, sym, err := parseKeys(spec)
+	if err != nil {
+		return err
+	}
+	if _, ok := commands[args[0]]; !ok {
+		return fmt.Errorf("unknown command %q", args[0])
+	}
+	b := binding{keys: spec, mods: mods, useMod: useMod, sym: sym, args: args}
+	for i := range s.bindings {
+		o := &s.bindings[i]
+		if o.mods == mods && o.useMod == useMod && o.sym == sym {
+			*o = b
+			return nil
+		}
+	}
+	s.bindings = append(s.bindings, b)
+	return nil
+}
+
+// unbind removes the binding for spec.
+func (s *Server) unbind(spec string) error {
+	mods, useMod, sym, err := parseKeys(spec)
+	if err != nil {
+		return err
+	}
+	for i, o := range s.bindings {
+		if o.mods == mods && o.useMod == useMod && o.sym == sym {
+			s.bindings = append(s.bindings[:i], s.bindings[i+1:]...)
+			return nil
+		}
+	}
+	return fmt.Errorf("no binding for %q", spec)
+}
+
+// findBinding returns the binding for the held modifiers and a lower-case
+// keysym, or nil.
+func (s *Server) findBinding(held uint32, sym C.xkb_keysym_t) *binding {
+	for i := range s.bindings {
+		b := &s.bindings[i]
+		if b.sym == sym && s.effectiveMods(b) == held {
+			return b
+		}
+	}
+	return nil
+}
+
+// defaultBindings are used when there is no init file, so a bare ntw (for
+// example nested for testing) can still be driven.
+var defaultBindings = [][]string{
+	{"mod+Return", "spawn", "ghostty --gtk-single-instance=false"},
+	{"mod+j", "tab", "next"},
+	{"mod+k", "tab", "prev"},
+	{"mod+q", "close"},
+	{"mod+Shift+e", "exit"},
+}
+
+func (s *Server) loadDefaultBindings() {
+	for _, d := range defaultBindings {
+		if err := s.bind(d[0], d[1:]); err != nil {
+			panic(err) // the table above is wrong
+		}
+	}
+}

@@ -23,6 +23,11 @@ func ntwNotify(h C.uintptr_t, data unsafe.Pointer) {
 	cgo.Handle(h).Value().(func(unsafe.Pointer))(data)
 }
 
+//export ntwFdReady
+func ntwFdReady(h C.uintptr_t) {
+	cgo.Handle(h).Value().(func())()
+}
+
 // listen calls fn every time sig is emitted, until remove is called.
 func listen(sig *C.struct_wl_signal, fn func(data unsafe.Pointer)) *listener {
 	nl := (*C.struct_ntw_listener)(C.calloc(1, C.sizeof_struct_ntw_listener))

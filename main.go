@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 
 	"github.com/Shougo/ntw/compositor"
@@ -15,18 +16,23 @@ import (
 func main() {
 	debug := flag.Bool("d", false, "enable wlroots debug logging")
 	startup := flag.String("s", "", "command to run with sh -c after startup")
-	mod := flag.String("mod", "super", "modifier of the key bindings: super or alt")
+	mod := flag.String("mod", "", "modifier of the key bindings, super or alt; overrides \"set mod\" in the init file")
+	initPath := flag.String("c", defaultInitPath(), "init file run at startup; without one, default bindings are used")
 	flag.Parse()
 
 	compositor.SetDebug(*debug)
-	if err := compositor.SetMod(*mod); err != nil {
-		log.Fatalf("ntw: %v", err)
-	}
 
 	s, err := compositor.NewServer()
 	if err != nil {
 		log.Fatalf("ntw: %v", err)
 	}
+	if *mod != "" {
+		if err := s.SetMod(*mod); err != nil {
+			s.Destroy()
+			log.Fatalf("ntw: %v", err)
+		}
+	}
+	s.SetInit(*initPath)
 
 	sock, err := s.Start()
 	if err != nil {
@@ -38,6 +44,12 @@ func main() {
 	// the parent session and open their windows there instead.
 	os.Unsetenv("DISPLAY")
 	log.Printf("ntw: running on WAYLAND_DISPLAY=%s", sock)
+
+	if err := s.ListenIPC(); err != nil {
+		// ntw still works without ntwctl, with the default bindings.
+		log.Printf("ntw: ntwctl socket: %v", err)
+	}
+	s.RunInit()
 
 	if *startup != "" {
 		cmd := exec.Command("/bin/sh", "-c", *startup)
@@ -61,4 +73,17 @@ func main() {
 
 	s.Run()
 	s.Destroy()
+}
+
+// defaultInitPath is $XDG_CONFIG_HOME/ntw/init, or ~/.config/ntw/init.
+func defaultInitPath() string {
+	dir := os.Getenv("XDG_CONFIG_HOME")
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return ""
+		}
+		dir = filepath.Join(home, ".config")
+	}
+	return filepath.Join(dir, "ntw", "init")
 }

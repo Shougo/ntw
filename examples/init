@@ -1,0 +1,27 @@
+#!/bin/sh
+# Example ~/.config/ntw/init. ntw runs it at startup, and again on
+# "ntwctl reload" with NTW_RELOAD=1. Make it executable (chmod +x).
+#
+# Each ntwctl call sends one command to ntw. A failing command prints an
+# error and exits non-zero; set -e is not used so that one bad line does
+# not drop the rest of the bindings.
+
+c() { ntwctl "$@"; }
+
+c set mod super
+
+c bind mod+Return       spawn ghostty
+c bind mod+q            close
+c bind mod+j            tab next
+c bind mod+k            tab prev
+c bind mod+Shift+c      reload
+c bind mod+Shift+e      exit
+
+c bind XF86AudioMute    spawn 'pactl set-mute @DEFAULT_AUDIO_SINK@ toggle'
+c bind XF86AudioRaiseVolume spawn 'pactl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+'
+c bind XF86AudioLowerVolume spawn 'pactl set-volume @DEFAULT_AUDIO_SINK@ 5%-'
+
+# Start programs only once, not on every reload.
+if [ -z "$NTW_RELOAD" ]; then
+	mako &
+fi

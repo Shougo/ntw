@@ -14,6 +14,10 @@ struct ntw_listener {
 void ntw_listener_add(struct wl_signal *sig, struct ntw_listener *nl);
 void ntw_listener_remove(struct ntw_listener *nl);
 
+// Watch fd on loop; when it is readable, call the Go func() behind handle.
+struct wl_event_source *ntw_event_loop_add_fd(struct wl_event_loop *loop,
+	int fd, uintptr_t handle);
+
 // Helpers for tests: wlroots owns real signals, so these are only used to
 // emit signals from Go test code.
 struct wl_signal *ntw_signal_new(void);
