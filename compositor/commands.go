@@ -34,7 +34,7 @@ func init() {
 		}},
 		"set":   {"set mod super|alt", cmdSet},
 		"spawn": {"spawn SHELL-COMMAND", cmdSpawn},
-		"tab":   {"tab next|prev", cmdTab},
+		"tab":   {"tab next|prev|move left|move right", cmdTab},
 		"close": {"close", func(s *Server, _ []string) (string, error) {
 			s.closeView()
 			return "", nil
@@ -115,16 +115,17 @@ func cmdSpawn(_ *Server, args []string) (string, error) {
 }
 
 func cmdTab(s *Server, args []string) (string, error) {
-	if len(args) != 1 {
-		return "", fmt.Errorf("want next or prev")
-	}
-	switch args[0] {
+	switch strings.Join(args, " ") {
 	case "next":
 		s.nextView()
 	case "prev":
 		s.prevView()
+	case "move left":
+		s.moveView(-1)
+	case "move right":
+		s.moveView(1)
 	default:
-		return "", fmt.Errorf("want next or prev, not %q", args[0])
+		return "", fmt.Errorf("unknown tab command %q", strings.Join(args, " "))
 	}
 	return "", nil
 }

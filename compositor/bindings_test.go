@@ -106,7 +106,7 @@ func TestRunCommandErrors(t *testing.T) {
 		t.Error("unknown command succeeded")
 	}
 	_, err := s.runCommand([]string{"tab", "sideways"})
-	if err == nil || !strings.Contains(err.Error(), "usage: tab next|prev") {
+	if err == nil || !strings.Contains(err.Error(), "usage: tab next|prev|move left|move right") {
 		t.Errorf("tab sideways error = %v, want the usage", err)
 	}
 	if _, err := s.runCommand([]string{"version", "999"}); err == nil {

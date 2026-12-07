@@ -497,6 +497,13 @@ func (s *Server) prevView() {
 	s.showCurrent()
 }
 
+// moveView moves the current tab d places in the bar (-1: left, 1: right).
+func (s *Server) moveView(d int) {
+	if s.views.moveCurrent(d) {
+		s.updateBar()
+	}
+}
+
 func (s *Server) closeView() {
 	if v, ok := s.views.current(); ok {
 		v.Close()

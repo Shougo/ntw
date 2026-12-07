@@ -75,3 +75,32 @@ func TestTabsRemoveFirstWhenCurrent(t *testing.T) {
 	tb.remove("a")
 	check(t, &tb, []string{"b"}, "b")
 }
+
+func TestTabsMoveCurrent(t *testing.T) {
+	var tb tabs[string]
+	if tb.moveCurrent(1) {
+		t.Fatal("moved in an empty list")
+	}
+	tb.add("a")
+	tb.add("b")
+	tb.add("c") // a b [c]
+
+	tb.prev() // a [b] c
+	if !tb.moveCurrent(-1) {
+		t.Fatal("move left failed")
+	}
+	check(t, &tb, []string{"b", "a", "c"}, "b")
+
+	// At the left edge nothing happens.
+	if tb.moveCurrent(-1) {
+		t.Fatal("moved past the left edge")
+	}
+	check(t, &tb, []string{"b", "a", "c"}, "b")
+
+	tb.moveCurrent(1)
+	tb.moveCurrent(1)
+	check(t, &tb, []string{"a", "c", "b"}, "b")
+	if tb.moveCurrent(1) {
+		t.Fatal("moved past the right edge")
+	}
+}

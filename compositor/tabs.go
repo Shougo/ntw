@@ -51,16 +51,32 @@ func (t *tabs[T]) remove(v T) bool {
 	return true
 }
 
-// next and prev move the current item, wrapping around at the ends.
-func (t *tabs[T]) next() { t.move(1) }
-func (t *tabs[T]) prev() { t.move(-1) }
+// next and prev select the next or previous item, wrapping around at the
+// ends.
+func (t *tabs[T]) next() { t.step(1) }
+func (t *tabs[T]) prev() { t.step(-1) }
 
-func (t *tabs[T]) move(d int) {
+func (t *tabs[T]) step(d int) {
 	n := len(t.items)
 	if n == 0 {
 		return
 	}
 	t.cur = ((t.cur+d)%n + n) % n
+}
+
+// moveCurrent moves the current item d places (-1: left, 1: right) and
+// keeps it current. It stops at the ends instead of wrapping around, so
+// pressing the key once more at the edge does nothing, like moving a
+// window into the edge of a sway tabbed container. It reports whether the
+// item moved.
+func (t *tabs[T]) moveCurrent(d int) bool {
+	to := t.cur + d
+	if len(t.items) == 0 || to < 0 || to >= len(t.items) {
+		return false
+	}
+	t.items[t.cur], t.items[to] = t.items[to], t.items[t.cur]
+	t.cur = to
+	return true
 }
 
 func (t *tabs[T]) index(v T) int {

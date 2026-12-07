@@ -17,5 +17,9 @@ c bind mod+Return  spawn ghostty --gtk-single-instance=false
 c bind mod+q       close
 c bind mod+j       tab next
 c bind mod+k       tab prev
+c bind mod+Left    tab prev
+c bind mod+Right   tab next
+c bind mod+Shift+Left  tab move left
+c bind mod+Shift+Right tab move right
 c bind mod+Shift+c reload
 c bind mod+Shift+e exit
