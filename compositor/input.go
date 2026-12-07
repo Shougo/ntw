@@ -80,13 +80,39 @@ func (s *Server) addKeyboard(dev *C.struct_wlr_input_device) {
 
 func (k *keyboard) handleKey(ev *C.struct_wlr_keyboard_key_event) {
 	s := k.s
-	if ev.state == C.WL_KEYBOARD_KEY_STATE_PRESSED && k.runBinding(ev.keycode) {
+	if ev.state == C.WL_KEYBOARD_KEY_STATE_PRESSED &&
+		(k.switchVT(ev.keycode) || k.runBinding(ev.keycode)) {
 		return
 	}
 	debugf("key: code=%d state=%d focused surface=%v",
 		ev.keycode, ev.state, s.seat.keyboard_state.focused_surface != nil)
 	C.wlr_seat_set_keyboard(s.seat, k.kb)
 	C.wlr_seat_keyboard_notify_key(s.seat, ev.time_msec, ev.keycode, C.uint32_t(ev.state))
+}
+
+// switchVT handles Ctrl+Alt+F1..F12, which xkb turns into the keysyms
+// XF86Switch_VT_1..12, and reports whether the key was one of them.
+//
+// The kernel does not switch VTs by itself while a compositor runs: the
+// compositor owns the keyboard and the display through its session, so it
+// must ask the session to switch. This is built in, not a binding, so a
+// broken or missing init file never locks the user in.
+func (k *keyboard) switchVT(keycode C.uint32_t) bool {
+	var syms *C.xkb_keysym_t
+	n := C.xkb_state_key_get_syms(k.kb.xkb_state, keycode+8, &syms)
+	for _, sym := range unsafe.Slice(syms, int(n)) {
+		if sym < C.XKB_KEY_XF86Switch_VT_1 || sym > C.XKB_KEY_XF86Switch_VT_12 {
+			continue
+		}
+		vt := C.uint(sym - C.XKB_KEY_XF86Switch_VT_1 + 1)
+		// Nested sessions have no VTs; the parent handles the keys.
+		if k.s.session != nil {
+			debugf("switch to VT %d", vt)
+			C.wlr_session_change_vt(k.s.session, vt)
+		}
+		return true
+	}
+	return false
 }
 
 // runBinding runs the binding for the key, if any, and reports whether it

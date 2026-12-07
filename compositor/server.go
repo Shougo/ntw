@@ -32,6 +32,7 @@ var background = [4]C.float{0x16 / 255.0, 0x40 / 255.0, 0x4b / 255.0, 1}
 type Server struct {
 	display     *C.struct_wl_display
 	backend     *C.struct_wlr_backend
+	session     *C.struct_wlr_session // nil when nested
 	renderer    *C.struct_wlr_renderer
 	allocator   *C.struct_wlr_allocator
 	layout      *C.struct_wlr_output_layout
@@ -110,7 +111,7 @@ func NewServer() (*Server, error) {
 		return nil, errors.New("wl_display_create failed")
 	}
 
-	s.backend = C.wlr_backend_autocreate(C.wl_display_get_event_loop(s.display), nil)
+	s.backend = C.wlr_backend_autocreate(C.wl_display_get_event_loop(s.display), &s.session)
 	if s.backend == nil {
 		s.destroyPartial()
 		return nil, errors.New("wlr_backend_autocreate failed")
