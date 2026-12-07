@@ -50,6 +50,7 @@ func (s *Server) addKeyboard(dev *C.struct_wlr_input_device) {
 	k.modifiers = listen(&kb.events.modifiers, func(unsafe.Pointer) {
 		C.wlr_seat_set_keyboard(s.seat, k.kb)
 		C.wlr_seat_keyboard_notify_modifiers(s.seat, &k.kb.modifiers)
+		s.modHeld(uint32(C.wlr_keyboard_get_modifiers(k.kb))&s.mod != 0)
 	})
 	k.key = listen(&kb.events.key, func(data unsafe.Pointer) {
 		k.handleKey((*C.struct_wlr_keyboard_key_event)(data))

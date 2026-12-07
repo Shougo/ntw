@@ -38,6 +38,8 @@ for i in 1 2 3 4 5 6 7 8 9 0; do
 done
 c bind mod+l workspace next
 c bind mod+h workspace prev
+# Hide the bottom bar; while hidden, holding mod shows it over the window.
+c bind mod+m bar mode toggle
 
 c bind mod+Shift+c      reload
 c bind mod+Shift+e      exit

@@ -5,6 +5,7 @@ package compositor
 import "C"
 
 import (
+	"fmt"
 	"image"
 	"log"
 	"strconv"
@@ -27,6 +28,50 @@ type bars struct {
 	top, bottom *C.struct_wlr_scene_buffer
 	font        *bar.Font
 	height      int // of each bar; 0 when the font could not be loaded
+
+	mode barMode // of the bottom bar
+	peek bool    // mod is held: a hidden bottom bar is shown
+}
+
+// barMode says how the bottom bar is shown, as sway's "bar mode" does.
+type barMode int
+
+const (
+	// barDock: always shown; windows end above it.
+	barDock barMode = iota
+	// barHide: shown over the window only while mod is held, so a quick
+	// look at the status does not resize the window.
+	barHide
+	// barInvisible: never shown.
+	barInvisible
+)
+
+var barModeNames = map[string]barMode{
+	"dock":      barDock,
+	"hide":      barHide,
+	"invisible": barInvisible,
+}
+
+// next returns the mode "bar mode NAME" sets when the current mode is
+// m. "toggle" switches between dock and hide, as in sway; from invisible
+// it goes to dock.
+func (m barMode) next(name string) (barMode, error) {
+	if name == "toggle" {
+		if m == barDock {
+			return barHide, nil
+		}
+		return barDock, nil
+	}
+	n, ok := barModeNames[name]
+	if !ok {
+		return m, fmt.Errorf("unknown bar mode %q (want dock, hide, invisible or toggle)", name)
+	}
+	return n, nil
+}
+
+// bottomShown says whether the bottom bar is on screen.
+func (b *bars) bottomShown() bool {
+	return b.mode == barDock || (b.mode == barHide && b.peek)
 }
 
 func newBars(s *Server) *bars {
@@ -74,8 +119,45 @@ func (s *Server) updateBar() {
 	for _, n := range s.ws.nonEmpty() {
 		wss = append(wss, bar.Workspace{Name: strconv.Itoa(n), Focused: n == s.ws.number()})
 	}
+	if !b.bottomShown() {
+		C.wlr_scene_node_set_enabled(&b.bottom.node, false)
+		return
+	}
 	showImage(b.bottom, bar.RenderStatus(w, wss, s.statusBlocks, b.font, bar.DefaultStatusStyle),
 		x, y+h-b.height)
+}
+
+// setBarMode applies "bar mode NAME". Windows are resized when the bottom
+// bar starts or stops taking space.
+func (s *Server) setBarMode(name string) error {
+	b := s.bar
+	cur := barDock
+	if b != nil {
+		cur = b.mode
+	}
+	m, err := cur.next(name)
+	if err != nil || b == nil {
+		return err
+	}
+	if m == b.mode {
+		return nil
+	}
+	b.mode = m
+	s.arrange() // also redraws the bars
+	return nil
+}
+
+// modHeld is called when the modifiers of a keyboard change. In hide mode
+// the bottom bar is shown over the window while mod is held.
+func (s *Server) modHeld(held bool) {
+	b := s.bar
+	if b == nil || b.peek == held {
+		return
+	}
+	b.peek = held
+	if b.mode == barHide {
+		s.updateBar()
+	}
 }
 
 // showImage puts img on node at (x, y) in the layout, above every view.
@@ -98,10 +180,14 @@ func showImage(node *C.struct_wlr_scene_buffer, img *image.RGBA, x, y int) {
 }
 
 // barHeights are the space the top and bottom bars take on the primary
-// output.
+// output. Only a docked bottom bar takes space; in hide mode it is drawn
+// over the window.
 func (s *Server) barHeights() (top, bottom int) {
 	if s.bar == nil {
 		return 0, 0
 	}
-	return s.bar.height, s.bar.height
+	if s.bar.mode == barDock {
+		bottom = s.bar.height
+	}
+	return s.bar.height, bottom
 }
