@@ -30,6 +30,7 @@ type xdgView struct {
 
 	mapL, unmapL, commitL, destroyL *listener
 	reqMaximize, reqFullscreen      *listener
+	setTitle, setAppID              *listener
 }
 
 func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
@@ -63,6 +64,10 @@ func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
 	}
 	v.reqMaximize = listen(&tl.events.request_maximize, reply)
 	v.reqFullscreen = listen(&tl.events.request_fullscreen, reply)
+
+	// The bar shows the title (or the app_id when there is no title).
+	v.setTitle = listen(&tl.events.set_title, func(unsafe.Pointer) { s.updateBar() })
+	v.setAppID = listen(&tl.events.set_app_id, func(unsafe.Pointer) { s.updateBar() })
 }
 
 func (v *xdgView) handleCommit() {
@@ -74,8 +79,7 @@ func (v *xdgView) handleCommit() {
 	// it drops shadows and rounded corners.
 	C.wlr_xdg_toplevel_set_tiled(v.tl,
 		C.WLR_EDGE_TOP|C.WLR_EDGE_BOTTOM|C.WLR_EDGE_LEFT|C.WLR_EDGE_RIGHT)
-	if o := v.s.primary; o != nil {
-		_, _, w, h := o.box()
+	if _, _, w, h, ok := v.s.viewBox(); ok {
 		C.wlr_xdg_toplevel_set_size(v.tl, C.int32_t(w), C.int32_t(h))
 	} else {
 		C.wlr_xdg_toplevel_set_size(v.tl, 0, 0)
@@ -90,6 +94,8 @@ func (v *xdgView) handleDestroy() {
 	v.destroyL.remove()
 	v.reqMaximize.remove()
 	v.reqFullscreen.remove()
+	v.setTitle.remove()
+	v.setAppID.remove()
 	// Normally unmap already removed it; this covers a destroy without
 	// unmap.
 	v.s.removeView(v)

@@ -35,6 +35,7 @@ type Server struct {
 	xdgShell    *C.struct_wlr_xdg_shell
 	seat        *C.struct_wlr_seat
 	cursor      *cursor
+	bar         *tabBar
 
 	outputs   map[*C.struct_wlr_output]*output
 	primary   *output // the output windows are shown on
@@ -127,6 +128,7 @@ func NewServer() (*Server, error) {
 	s.layout = C.wlr_output_layout_create(s.display)
 	s.scene = C.wlr_scene_create()
 	s.sceneLayout = C.wlr_scene_attach_output_layout(s.scene, s.layout)
+	s.bar = newTabBar(s)
 
 	s.newOutput = listen(&s.backend.events.new_output, func(data unsafe.Pointer) {
 		s.handleNewOutput((*C.struct_wlr_output)(data))
@@ -194,6 +196,9 @@ func (s *Server) Destroy() {
 	s.newInput.remove()
 	s.reqSelection.remove()
 	s.cursor.destroy()
+	// Output destroy handlers run later (from wlr_backend_destroy) and
+	// call arrange; it must not touch the destroyed cursor.
+	s.cursor = nil
 	s.destroyPartial()
 }
 
@@ -206,6 +211,7 @@ func (s *Server) destroyPartial() {
 		for _, o := range s.outputs {
 			o.bg = nil
 		}
+		s.bar = nil // its node is freed with the scene
 		C.wlr_scene_node_destroy(&s.scene.tree.node)
 		s.scene = nil
 	}
@@ -333,11 +339,21 @@ func (o *output) handleDestroy() {
 	}
 }
 
-// arrange gives every view the size of the primary output and shows only
-// the current one.
+// viewBox is the area of the primary output left for windows: everything
+// below the bar.
+func (s *Server) viewBox() (x, y, w, h int, ok bool) {
+	if s.primary == nil {
+		return 0, 0, 0, 0, false
+	}
+	x, y, w, h = s.primary.box()
+	bh := s.barHeight()
+	return x, y + bh, w, max(h-bh, 1), true
+}
+
+// arrange gives every view the size of the primary output below the bar
+// and shows only the current one.
 func (s *Server) arrange() {
-	if s.primary != nil {
-		x, y, w, h := s.primary.box()
+	if x, y, w, h, ok := s.viewBox(); ok {
 		for _, v := range s.views.items {
 			v.Configure(x, y, w, h)
 		}
@@ -357,6 +373,7 @@ func (s *Server) showCurrent() {
 	} else {
 		s.focus(cur)
 	}
+	s.updateBar()
 	// The surface under the pointer changed even though the pointer did
 	// not move.
 	if s.cursor != nil {

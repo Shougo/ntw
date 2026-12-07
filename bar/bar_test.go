@@ -1,0 +1,89 @@
+package bar
+
+import (
+	"image"
+	"image/color"
+	"testing"
+
+	"golang.org/x/image/font/gofont/gomono"
+	"golang.org/x/image/font/gofont/goregular"
+)
+
+func testFont(t *testing.T) *Font {
+	t.Helper()
+	f, err := NewFont([][]byte{gomono.TTF, goregular.TTF}, []int{0, 0}, 12, 96)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func rgba(c color.Color) color.RGBA {
+	return color.RGBAModel.Convert(c).(color.RGBA)
+}
+
+func TestRenderSize(t *testing.T) {
+	f := testFont(t)
+	img := Render(300, nil, f, DefaultStyle)
+	if got, want := img.Bounds(), image.Rect(0, 0, 300, Height(f)); got != want {
+		t.Fatalf("bounds = %v, want %v", got, want)
+	}
+	if h := Height(f); h < 16 || h > 30 {
+		t.Fatalf("height = %d for a 12pt font at 96 dpi", h)
+	}
+}
+
+func TestRenderTabColors(t *testing.T) {
+	f := testFont(t)
+	tabs := []Tab{{Title: "a"}, {Title: "b", Focused: true}, {Title: "c"}}
+	img := Render(300, tabs, f, DefaultStyle)
+
+	// The bottom-right pixel of each tab is background, never text.
+	y := img.Bounds().Max.Y - 1
+	for i, want := range []color.Color{
+		DefaultStyle.Unfocused.Background,
+		DefaultStyle.Focused.Background,
+		DefaultStyle.Unfocused.Background,
+	} {
+		x := 300*(i+1)/3 - 1
+		if got := img.RGBAAt(x, y); got != rgba(want) {
+			t.Errorf("tab %d at (%d,%d) = %v, want %v", i, x, y, got, rgba(want))
+		}
+	}
+}
+
+func TestRenderDrawsTextInsideItsTab(t *testing.T) {
+	f := testFont(t)
+	tabs := []Tab{{Title: "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", Focused: true}, {Title: ""}}
+	img := Render(200, tabs, f, DefaultStyle)
+
+	textColor := rgba(DefaultStyle.Focused.Text)
+	bg2 := rgba(DefaultStyle.Unfocused.Background)
+	found := false
+	for y := 0; y < img.Bounds().Dy(); y++ {
+		for x := 0; x < 100; x++ {
+			if img.RGBAAt(x, y) == textColor {
+				found = true
+			}
+		}
+		// The long title must not spill into the second, empty tab.
+		for x := 100; x < 200; x++ {
+			if got := img.RGBAAt(x, y); got != bg2 {
+				t.Fatalf("second tab pixel (%d,%d) = %v, want background %v", x, y, got, bg2)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("no text pixels in the first tab")
+	}
+}
+
+func TestFaceForFallsBack(t *testing.T) {
+	f := testFont(t)
+	// Neither Go font has this CJK character: the first face is used and
+	// drawing must not panic.
+	if f.faceFor('あ') != f.faces[0].Face {
+		t.Fatal("missing glyph should use the first face")
+	}
+	Render(100, []Tab{{Title: "端末 ☻ ⚡"}}, f, DefaultStyle)
+}
