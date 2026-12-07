@@ -1,5 +1,7 @@
 package compositor
 
+import "slices"
+
 // numWorkspaces is the number of workspaces, 1 to 10 as in the sway config
 // (mod+1 .. mod+9, and mod+0 for 10).
 const numWorkspaces = 10
@@ -90,4 +92,14 @@ func (w *workspaces[T]) all(f func(T)) {
 			f(v)
 		}
 	}
+}
+
+// contains says whether v is on any workspace.
+func (w *workspaces[T]) contains(v T) bool {
+	for i := range w.list {
+		if slices.Contains(w.list[i].items, v) {
+			return true
+		}
+	}
+	return false
 }

@@ -435,15 +435,40 @@ func (s *Server) viewBox() (x, y, w, h int, ok bool) {
 	return x, y + top, w, max(h-top-bottom, 1), true
 }
 
-// arrange gives every view the size of the area between the bars and
-// shows only the current one.
-func (s *Server) arrange() {
-	if x, y, w, h, ok := s.viewBox(); ok {
-		// Views on other workspaces get the size too, so switching
-		// workspaces shows them at the right size at once.
-		s.ws.all(func(v View) { v.Configure(x, y, w, h) })
+// boxFor is the area for v: the whole primary output when v is
+// fullscreen, the area between the bars otherwise.
+func (s *Server) boxFor(v View) (x, y, w, h int, ok bool) {
+	if v.Fullscreen() && s.primary != nil {
+		x, y, w, h = s.primary.box()
+		return x, y, w, h, true
 	}
+	return s.viewBox()
+}
+
+// arrange gives every view its area and shows only the current one.
+func (s *Server) arrange() {
+	// Views on other workspaces get their size too, so switching
+	// workspaces shows them at the right size at once.
+	s.ws.all(func(v View) {
+		if x, y, w, h, ok := s.boxFor(v); ok {
+			v.Configure(x, y, w, h)
+		}
+	})
 	s.showCurrent()
+}
+
+// setFullscreen sets v's fullscreen state, as "fullscreen" and client
+// requests do. A fullscreen view covers the whole output and the bars are
+// hidden while it is the current view.
+func (s *Server) setFullscreen(v View, on bool) {
+	v.SetFullscreen(on)
+	s.arrange()
+}
+
+// currentFullscreen says whether the view on screen is fullscreen.
+func (s *Server) currentFullscreen() bool {
+	v, ok := s.ws.current().current()
+	return ok && v.Fullscreen()
 }
 
 // showCurrent shows the current view of the current workspace, hides every

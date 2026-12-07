@@ -97,7 +97,8 @@ func (s *Server) updateBar() {
 	if b == nil || b.font == nil {
 		return
 	}
-	if s.primary == nil {
+	// A fullscreen view hides both bars, as in sway.
+	if s.primary == nil || s.currentFullscreen() {
 		C.wlr_scene_node_set_enabled(&b.top.node, false)
 		C.wlr_scene_node_set_enabled(&b.bottom.node, false)
 		return

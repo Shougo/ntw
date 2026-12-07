@@ -48,6 +48,7 @@ c bind mod+l workspace next
 c bind mod+h workspace prev
 # Hide the bottom bar; while hidden, holding mod shows it over the window.
 c bind mod+m bar mode toggle
+c bind mod+f fullscreen toggle
 
 c bind mod+Shift+c reload
 c bind mod+Shift+e exit

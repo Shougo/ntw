@@ -20,6 +20,10 @@ type View interface {
 	Activate(active bool)
 	SetVisible(visible bool)
 	Surface() *C.struct_wlr_surface
+	// Fullscreen reports the view's fullscreen state; SetFullscreen sets
+	// it and tells the client. The size comes with the next Configure.
+	Fullscreen() bool
+	SetFullscreen(on bool)
 }
 
 // xdgView is an xdg-shell toplevel.
@@ -27,6 +31,8 @@ type xdgView struct {
 	s    *Server
 	tl   *C.struct_wlr_xdg_toplevel
 	tree *C.struct_wlr_scene_tree
+
+	fullscreen bool
 
 	mapL, unmapL, commitL, destroyL *listener
 	reqMaximize, reqFullscreen      *listener
@@ -55,15 +61,36 @@ func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
 	v.destroyL = listen(&tl.events.destroy, func(unsafe.Pointer) { v.handleDestroy() })
 
 	// xdg-shell requires a configure in reply to these requests even if
-	// the state does not change. ntw keeps every window the same size, so
-	// it only sends the current state again.
+	// the state does not change. Every window already fills the space
+	// between the bars, so a maximize request only gets the current
+	// state again.
 	reply := func(unsafe.Pointer) {
 		if v.tl.base.initialized {
 			C.wlr_xdg_surface_schedule_configure(v.tl.base)
 		}
 	}
 	v.reqMaximize = listen(&tl.events.request_maximize, reply)
-	v.reqFullscreen = listen(&tl.events.request_fullscreen, reply)
+	// A fullscreen request (F11 in a browser, a video player) is granted,
+	// as sway does. Before the first commit the request is only recorded:
+	// handleCommit applies it.
+	v.reqFullscreen = listen(&tl.events.request_fullscreen, func(unsafe.Pointer) {
+		if !v.tl.base.initialized {
+			return
+		}
+		on := bool(v.tl.requested.fullscreen)
+		if on && v.tl.requested.fullscreen_output != nil {
+			// wl-mirror asks for a given output. ntw shows windows on
+			// one output only for now, so the window goes fullscreen
+			// there.
+			debugf("fullscreen on output %s requested; using the primary output",
+				C.GoString(v.tl.requested.fullscreen_output.name))
+		}
+		if s.ws.contains(v) {
+			s.setFullscreen(v, on)
+		} else {
+			v.SetFullscreen(on)
+		}
+	})
 
 	// The bar shows the title (or the app_id when there is no title).
 	v.setTitle = listen(&tl.events.set_title, func(unsafe.Pointer) { s.updateBar() })
@@ -79,7 +106,11 @@ func (v *xdgView) handleCommit() {
 	// it drops shadows and rounded corners.
 	C.wlr_xdg_toplevel_set_tiled(v.tl,
 		C.WLR_EDGE_TOP|C.WLR_EDGE_BOTTOM|C.WLR_EDGE_LEFT|C.WLR_EDGE_RIGHT)
-	if _, _, w, h, ok := v.s.viewBox(); ok {
+	// A client may ask for fullscreen before it maps (mpv --fs).
+	if v.tl.requested.fullscreen {
+		v.SetFullscreen(true)
+	}
+	if _, _, w, h, ok := v.s.boxFor(v); ok {
 		C.wlr_xdg_toplevel_set_size(v.tl, C.int32_t(w), C.int32_t(h))
 	} else {
 		C.wlr_xdg_toplevel_set_size(v.tl, 0, 0)
@@ -123,6 +154,14 @@ func (v *xdgView) SetVisible(visible bool) {
 }
 
 func (v *xdgView) Surface() *C.struct_wlr_surface { return v.tl.base.surface }
+
+func (v *xdgView) Fullscreen() bool { return v.fullscreen }
+
+func (v *xdgView) SetFullscreen(on bool) {
+	v.fullscreen = on
+	// This also schedules the configure the request needs.
+	C.wlr_xdg_toplevel_set_fullscreen(v.tl, C.bool(on))
+}
 
 // xdgPopup is a menu or tooltip. It is drawn in its parent's scene tree, so
 // it shows and hides together with the parent view.

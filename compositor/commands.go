@@ -46,6 +46,7 @@ func init() {
 		"bar":       {"bar status-command [SHELL-COMMAND] | bar mode dock|hide|invisible|toggle", cmdBar},
 		"tab":       {"tab next|prev|move left|move right|move workspace N", cmdTab},
 		"workspace": {"workspace N|next|prev", cmdWorkspace},
+		"fullscreen": {"fullscreen [toggle|enable|disable]", cmdFullscreen},
 		"close": {"close", func(s *Server, _ []string) (string, error) {
 			s.closeView()
 			return "", nil
@@ -192,6 +193,31 @@ func cmdBar(s *Server, args []string) (string, error) {
 		return "", s.setStatusCommand(strings.Join(args[1:], " "))
 	}
 	return "", fmt.Errorf("unknown bar command %q", args[0])
+}
+
+func cmdFullscreen(s *Server, args []string) (string, error) {
+	v, ok := s.ws.current().current()
+	cur := ok && v.Fullscreen()
+	on, err := fullscreenArg(cur, args)
+	if err != nil || !ok {
+		return "", err
+	}
+	s.setFullscreen(v, on)
+	return "", nil
+}
+
+// fullscreenArg returns the fullscreen state "fullscreen ARGS" asks for
+// when the current state is cur. No argument means toggle, as in sway.
+func fullscreenArg(cur bool, args []string) (bool, error) {
+	switch strings.Join(args, " ") {
+	case "", "toggle":
+		return !cur, nil
+	case "enable":
+		return true, nil
+	case "disable":
+		return false, nil
+	}
+	return cur, fmt.Errorf("want toggle, enable or disable, not %q", strings.Join(args, " "))
 }
 
 func cmdTab(s *Server, args []string) (string, error) {
