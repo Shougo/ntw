@@ -30,7 +30,9 @@ c bind mod+Shift+Right tab move right
 c bind mod+Shift+c reload
 c bind mod+Shift+e exit
 
-# Start the instance once; a reload must not start a second one.
+# Start these once; a reload must not start them a second time.
 if [ -z "$NTW_RELOAD" ]; then
 	ghostty --class=$term_class --initial-window=false &
+	# Paste in ntw what was copied in sway.
+	"$(dirname "$0")/clipboard-from-parent" &
 fi

@@ -1,0 +1,32 @@
+#!/bin/sh
+# Copy the parent session's clipboard and primary selection into a nested
+# ntw, one way only (parent -> ntw). The nested Wayland backend does not
+# share selections with the parent, so without this nothing copied in sway
+# can be pasted in ntw.
+#
+# Needs wl-clipboard (wl-paste, wl-copy). Run it from the init file:
+#
+#	examples/clipboard-from-parent &
+#
+# Copying back (ntw -> parent) is left out on purpose: two watchers copying
+# into each other would loop forever.
+
+parent=${NTW_PARENT_WAYLAND_DISPLAY:?not running nested in another compositor}
+child=$WAYLAND_DISPLAY
+
+# wl-paste --watch runs the command with the new contents on stdin each time
+# the parent's selection changes. The command is started with
+# WAYLAND_DISPLAY set back to ntw, so wl-copy copies into ntw.
+WAYLAND_DISPLAY=$parent wl-paste --watch \
+	env WAYLAND_DISPLAY="$child" wl-copy &
+clipboard=$!
+WAYLAND_DISPLAY=$parent wl-paste --primary --watch \
+	env WAYLAND_DISPLAY="$child" wl-copy --primary &
+primary=$!
+
+# The watchers are connected to the parent, so they would outlive ntw. Stop
+# them once ntw no longer answers.
+while ntwctl bindings >/dev/null 2>&1; do
+	sleep 5
+done
+kill "$clipboard" "$primary" 2>/dev/null
