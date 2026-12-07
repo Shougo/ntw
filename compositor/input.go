@@ -82,9 +82,14 @@ func (s *Server) handleNewInput(dev *C.struct_wlr_input_device) {
 	switch dev._type {
 	case C.WLR_INPUT_DEVICE_KEYBOARD:
 		s.addKeyboard(dev)
+	case C.WLR_INPUT_DEVICE_POINTER:
+		s.cursor.attach(dev)
 	}
 
-	var caps C.uint32_t
+	// Always advertise a pointer, as tinywl does: clients cope with a
+	// pointer that never moves, and a mouse plugged in later then works
+	// without a capability change.
+	var caps C.uint32_t = C.WL_SEAT_CAPABILITY_POINTER
 	if len(s.keyboards) > 0 {
 		caps |= C.WL_SEAT_CAPABILITY_KEYBOARD
 	}

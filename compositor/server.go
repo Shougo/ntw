@@ -34,6 +34,7 @@ type Server struct {
 	sceneLayout *C.struct_wlr_scene_output_layout
 	xdgShell    *C.struct_wlr_xdg_shell
 	seat        *C.struct_wlr_seat
+	cursor      *cursor
 
 	outputs   map[*C.struct_wlr_output]*output
 	primary   *output // the output windows are shown on
@@ -146,6 +147,7 @@ func NewServer() (*Server, error) {
 		ev := (*C.struct_wlr_seat_request_set_selection_event)(data)
 		C.wlr_seat_set_selection(s.seat, ev.source, ev.serial)
 	})
+	s.cursor = newCursor(s)
 	s.newInput = listen(&s.backend.events.new_input, func(data unsafe.Pointer) {
 		s.handleNewInput((*C.struct_wlr_input_device)(data))
 	})
@@ -191,6 +193,7 @@ func (s *Server) Destroy() {
 	s.newPopup.remove()
 	s.newInput.remove()
 	s.reqSelection.remove()
+	s.cursor.destroy()
 	s.destroyPartial()
 }
 
@@ -351,9 +354,22 @@ func (s *Server) showCurrent() {
 	}
 	if !ok {
 		s.focus(nil)
-		return
+	} else {
+		s.focus(cur)
 	}
-	s.focus(cur)
+	// The surface under the pointer changed even though the pointer did
+	// not move.
+	if s.cursor != nil {
+		s.cursor.pointerMoved(nowMsec())
+	}
+}
+
+// nowMsec returns CLOCK_MONOTONIC in milliseconds, the clock of input
+// event timestamps.
+func nowMsec() C.uint32_t {
+	var ts C.struct_timespec
+	C.clock_gettime(C.CLOCK_MONOTONIC, &ts)
+	return C.uint32_t(int64(ts.tv_sec)*1000 + int64(ts.tv_nsec)/1000000)
 }
 
 func (s *Server) focus(v View) {
