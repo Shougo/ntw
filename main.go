@@ -15,9 +15,13 @@ import (
 func main() {
 	debug := flag.Bool("d", false, "enable wlroots debug logging")
 	startup := flag.String("s", "", "command to run with sh -c after startup")
+	mod := flag.String("mod", "super", "modifier of the key bindings: super or alt")
 	flag.Parse()
 
 	compositor.SetDebug(*debug)
+	if err := compositor.SetMod(*mod); err != nil {
+		log.Fatalf("ntw: %v", err)
+	}
 
 	s, err := compositor.NewServer()
 	if err != nil {
