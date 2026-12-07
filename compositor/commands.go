@@ -43,6 +43,7 @@ func init() {
 			return "", s.setTouchpad(kv)
 		}},
 		"spawn":     {"spawn SHELL-COMMAND", cmdSpawn},
+		"bar":       {"bar status-command [SHELL-COMMAND]", cmdBar},
 		"tab":       {"tab next|prev|move left|move right|move workspace N", cmdTab},
 		"workspace": {"workspace N|next|prev", cmdWorkspace},
 		"close": {"close", func(s *Server, _ []string) (string, error) {
@@ -174,6 +175,18 @@ func cmdSpawn(_ *Server, args []string) (string, error) {
 	}
 	spawn(strings.Join(args, " "))
 	return "", nil
+}
+
+func cmdBar(s *Server, args []string) (string, error) {
+	if len(args) == 0 {
+		return "", fmt.Errorf("want status-command")
+	}
+	switch args[0] {
+	case "status-command":
+		// Without a command, the status program is stopped.
+		return "", s.setStatusCommand(strings.Join(args[1:], " "))
+	}
+	return "", fmt.Errorf("unknown bar command %q", args[0])
 }
 
 func cmdTab(s *Server, args []string) (string, error) {

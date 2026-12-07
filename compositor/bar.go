@@ -74,7 +74,7 @@ func (s *Server) updateBar() {
 	for _, n := range s.ws.nonEmpty() {
 		wss = append(wss, bar.Workspace{Name: strconv.Itoa(n), Focused: n == s.ws.number()})
 	}
-	showImage(b.bottom, bar.RenderStatus(w, wss, b.font, bar.DefaultStatusStyle),
+	showImage(b.bottom, bar.RenderStatus(w, wss, s.statusBlocks, b.font, bar.DefaultStatusStyle),
 		x, y+h-b.height)
 }
 

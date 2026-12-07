@@ -16,6 +16,11 @@ c touchpad accel 0.5 tap on dwt on natural-scroll off
 
 c set mod super
 
+# Status on the right of the bottom bar, like swaybar's status_command.
+# The same command keeps running across reloads; another command replaces
+# it, and "bar status-command" alone stops it.
+c bar status-command i3status-rs
+
 c bind mod+Return       spawn ghostty
 c bind mod+q            close
 c bind mod+j            tab next

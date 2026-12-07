@@ -24,6 +24,11 @@ c set mod alt
 # modifier state and configures its own touchpad.
 c keyboard repeat 50 180
 
+# Status on the right of the bottom bar, like swaybar's status_command.
+# The same command keeps running across reloads; another command replaces
+# it, and "bar status-command" alone stops it.
+c bar status-command i3status-rs
+
 c bind mod+Return  spawn ghostty --class=$term_class
 c bind mod+q       close
 c bind mod+j       tab next

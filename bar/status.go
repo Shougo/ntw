@@ -12,10 +12,14 @@ import (
 // own defaults, which the sway config does not override:
 //
 //	background         #000000
+//	statusline         #ffffff
+//	separator          #666666
 //	focused_workspace  #4c7899 #285577 #ffffff
 //	inactive_workspace #333333 #222222 #888888
 type StatusStyle struct {
 	Background color.Color
+	Statusline color.Color // status text without a color of its own
+	Separator  color.Color
 	Focused    WorkspaceColors
 	Inactive   WorkspaceColors
 }
@@ -27,6 +31,8 @@ type WorkspaceColors struct {
 
 var DefaultStatusStyle = StatusStyle{
 	Background: color.RGBA{0x00, 0x00, 0x00, 0xff},
+	Statusline: color.RGBA{0xff, 0xff, 0xff, 0xff},
+	Separator:  color.RGBA{0x66, 0x66, 0x66, 0xff},
 	Focused: WorkspaceColors{
 		Border:     color.RGBA{0x4c, 0x78, 0x99, 0xff},
 		Background: color.RGBA{0x28, 0x55, 0x77, 0xff},
@@ -49,12 +55,19 @@ type Workspace struct {
 // border.
 const buttonPadding = 5
 
-// RenderStatus draws the bottom bar: workspace buttons from the left, as
-// swaybar does. The status text on the right is added later.
-func RenderStatus(width int, wss []Workspace, f *Font, st StatusStyle) *image.RGBA {
+// edgePadding is the space between the last status block and the right
+// edge (swaybar's status_edge_padding).
+const edgePadding = 3
+
+// RenderStatus draws the bottom bar as swaybar does: workspace buttons
+// from the left and the status blocks from the right. Where the two meet
+// on a narrow output, the workspace buttons are drawn over the status.
+func RenderStatus(width int, wss []Workspace, blocks []Block, f *Font, st StatusStyle) *image.RGBA {
 	h := Height(f)
 	img := image.NewRGBA(image.Rect(0, 0, max(width, 0), h))
 	draw.Draw(img, img.Bounds(), image.NewUniform(st.Background), image.Point{}, draw.Src)
+
+	drawBlocks(img, blocks, f, st)
 
 	x := 0
 	for _, ws := range wss {
@@ -74,6 +87,42 @@ func RenderStatus(width int, wss []Workspace, f *Font, st StatusStyle) *image.RG
 		x += w + 1 // 1: a gap between buttons
 	}
 	return img
+}
+
+// drawBlocks draws the status blocks right-aligned, the last block at the
+// right edge. Each block is its text, then SeparatorWidth pixels with a
+// line in the middle when Separator is set; the last block has no
+// separator, as nothing follows it.
+func drawBlocks(img *image.RGBA, blocks []Block, f *Font, st StatusStyle) {
+	h := img.Bounds().Dy()
+	baseline := padding + f.metrics().Ascent.Ceil()
+	x := img.Bounds().Dx() - edgePadding
+	for i := len(blocks) - 1; i >= 0 && x > 0; i-- {
+		b := blocks[i]
+		if b.FullText == "" {
+			continue // i3bar skips empty blocks, separator included
+		}
+		if i != len(blocks)-1 {
+			sw := b.SeparatorWidth
+			if b.Separator && sw > 0 {
+				lx := x - sw + sw/2
+				draw.Draw(img, image.Rect(lx, padding, lx+1, h-padding),
+					image.NewUniform(st.Separator), image.Point{}, draw.Src)
+			}
+			x -= sw
+		}
+		w := TextWidth(b.FullText, f)
+		r := image.Rect(x-w, 0, x, h).Intersect(img.Bounds())
+		if b.Background != nil {
+			draw.Draw(img, r, image.NewUniform(b.Background), image.Point{}, draw.Over)
+		}
+		c := b.Color
+		if c == nil {
+			c = st.Statusline
+		}
+		drawText(img.SubImage(r).(*image.RGBA), x-w, baseline, b.FullText, f, c)
+		x -= w
+	}
 }
 
 // TextWidth returns the width of s in pixels, with each character measured

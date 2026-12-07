@@ -14,6 +14,7 @@ import (
 	"runtime/cgo"
 	"unsafe"
 
+	"github.com/Shougo/ntw/bar"
 	"github.com/Shougo/ntw/ipc"
 )
 
@@ -42,6 +43,9 @@ type Server struct {
 	seat        *C.struct_wlr_seat
 	cursor      *cursor
 	bar         *bars
+
+	status       *statusCommand // nil without "bar status-command"
+	statusBlocks []bar.Block
 
 	outputs   map[*C.struct_wlr_output]*output
 	primary   *output // the output windows are shown on
@@ -260,6 +264,10 @@ func (s *Server) Destroy() {
 		s.ipcHandle.Delete()
 		s.ipc.Close()
 		s.ipc = nil
+	}
+	if s.status != nil {
+		s.status.stop()
+		s.status = nil
 	}
 
 	// Destroys the toplevels, which runs their unmap and destroy handlers

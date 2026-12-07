@@ -91,7 +91,7 @@ func TestFaceForFallsBack(t *testing.T) {
 func TestRenderStatusButtons(t *testing.T) {
 	f := testFont(t)
 	wss := []Workspace{{Name: "1", Focused: true}, {Name: "2"}}
-	img := RenderStatus(400, wss, f, DefaultStatusStyle)
+	img := RenderStatus(400, wss, nil, f, DefaultStatusStyle)
 	if got, want := img.Bounds(), image.Rect(0, 0, 400, Height(f)); got != want {
 		t.Fatalf("bounds = %v, want %v", got, want)
 	}
