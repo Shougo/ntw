@@ -213,6 +213,7 @@ func NewServer() (*Server, error) {
 	s.initLayerShell()
 	s.initActivation()
 	s.initVirtualInput()
+	s.initCapture()
 
 	seatName := C.CString("seat0")
 	s.seat = C.wlr_seat_create(s.display, seatName)
