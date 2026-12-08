@@ -111,6 +111,7 @@ type Server struct {
 
 	ringBell           *listener
 	newLock            *listener
+	reqCursorShape     *listener
 	newVirtualKeyboard *listener
 	newVirtualPointer  *listener
 
@@ -228,7 +229,7 @@ func NewServer() (*Server, error) {
 		newXDGView(s, (*C.struct_wlr_xdg_toplevel)(data))
 	})
 	s.newPopup = listen(&s.xdgShell.events.new_popup, func(data unsafe.Pointer) {
-		newXDGPopup((*C.struct_wlr_xdg_popup)(data))
+		newXDGPopup(s, (*C.struct_wlr_xdg_popup)(data))
 	})
 	s.initDecorations()
 	s.initLayerShell()
@@ -238,6 +239,7 @@ func NewServer() (*Server, error) {
 	s.initIME()
 	s.initBell()
 	s.initSessionLock()
+	s.initProtocols()
 
 	seatName := C.CString("seat0")
 	s.seat = C.wlr_seat_create(s.display, seatName)
@@ -355,6 +357,7 @@ func (s *Server) Destroy() {
 	s.ime.destroy()
 	s.ringBell.remove()
 	s.newLock.remove()
+	s.reqCursorShape.remove()
 	if s.lock != nil {
 		s.lock.finish()
 	}

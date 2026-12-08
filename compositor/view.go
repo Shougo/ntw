@@ -463,7 +463,7 @@ type xdgPopup struct {
 	commitL, destroyL *listener
 }
 
-func newXDGPopup(p *C.struct_wlr_xdg_popup) {
+func newXDGPopup(s *Server, p *C.struct_wlr_xdg_popup) {
 	// A layer surface's popup has no parent yet when xdg-shell announces
 	// it; the layer surface announces it again once it has one.
 	if p.parent == nil {
@@ -482,6 +482,7 @@ func newXDGPopup(p *C.struct_wlr_xdg_popup) {
 	pp := &xdgPopup{p: p}
 	pp.commitL = listen(&p.base.surface.events.commit, func(unsafe.Pointer) {
 		if pp.p.base.initial_commit {
+			s.unconstrainPopup(pp.p)
 			C.wlr_xdg_surface_schedule_configure(pp.p.base)
 		}
 	})
@@ -489,6 +490,34 @@ func newXDGPopup(p *C.struct_wlr_xdg_popup) {
 		pp.commitL.remove()
 		pp.destroyL.remove()
 	})
+}
+
+// unconstrainPopup keeps a menu inside the output, flipping or sliding
+// it as its positioner allows, instead of letting it run off the screen.
+func (s *Server) unconstrainPopup(p *C.struct_wlr_xdg_popup) {
+	if s.primary == nil {
+		return
+	}
+	// The box is given in the coordinates of the root surface the popup
+	// chain hangs from: a window or a layer surface.
+	root := p.parent
+	for root != nil {
+		pp := C.wlr_xdg_popup_try_from_wlr_surface(root)
+		if pp == nil {
+			break
+		}
+		root = pp.parent
+	}
+	if root == nil {
+		return
+	}
+	sx, sy, ok := surfaceOrigin(root)
+	if !ok {
+		return
+	}
+	x, y, w, h := s.primary.box()
+	b := C.struct_wlr_box{x: C.int(x - sx), y: C.int(y - sy), width: C.int(w), height: C.int(h)}
+	C.wlr_xdg_popup_unconstrain_from_box(p, &b)
 }
 
 // viewOf returns the view a surface belongs to: the toplevel itself, one

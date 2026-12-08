@@ -74,7 +74,7 @@ func (s *Server) addLayerSurface(ls *C.struct_wlr_layer_surface_v1) {
 	})
 	l.commitL = listen(&surf.events.commit, func(unsafe.Pointer) { l.handleCommit() })
 	l.newPopupL = listen(&ls.events.new_popup, func(data unsafe.Pointer) {
-		newXDGPopup((*C.struct_wlr_xdg_popup)(data))
+		newXDGPopup(s, (*C.struct_wlr_xdg_popup)(data))
 	})
 	l.destroyL = listen(&ls.events.destroy, func(unsafe.Pointer) { l.handleDestroy() })
 }
