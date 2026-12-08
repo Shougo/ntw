@@ -52,6 +52,9 @@ type Server struct {
 	viewTree  *C.struct_wlr_scene_tree
 	floatTree *C.struct_wlr_scene_tree
 	barTree   *C.struct_wlr_scene_tree
+	imeTree   *C.struct_wlr_scene_tree // the input method's candidate window, on top
+
+	ime *imeRelay
 
 	views map[*C.struct_wlr_xdg_toplevel]*xdgView
 
@@ -196,6 +199,7 @@ func NewServer() (*Server, error) {
 	s.barTree = newTree()
 	s.layers[C.ZWLR_LAYER_SHELL_V1_LAYER_TOP] = newTree()
 	s.layers[C.ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY] = newTree()
+	s.imeTree = newTree()
 	s.bar = newBars(s)
 
 	s.newOutput = listen(&s.backend.events.new_output, func(data unsafe.Pointer) {
@@ -214,6 +218,7 @@ func NewServer() (*Server, error) {
 	s.initActivation()
 	s.initVirtualInput()
 	s.initCapture()
+	s.initIME()
 
 	seatName := C.CString("seat0")
 	s.seat = C.wlr_seat_create(s.display, seatName)
@@ -328,6 +333,7 @@ func (s *Server) Destroy() {
 	s.reqActivate.remove()
 	s.newVirtualKeyboard.remove()
 	s.newVirtualPointer.remove()
+	s.ime.destroy()
 	s.cursor.destroy()
 	// Output destroy handlers run later (from wlr_backend_destroy) and
 	// call arrange; it must not touch the destroyed cursor.

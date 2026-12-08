@@ -14,7 +14,9 @@ type keyboard struct {
 	modifiers, key, destroy *listener
 	// virtual: made by a client through virtual-keyboard (wtype, an IME,
 	// a remote desktop). It brings its own keymap, which ntw keeps.
-	virtual bool
+	// virtualClient is that client.
+	virtual       bool
+	virtualClient *C.struct_wl_client
 }
 
 func (s *Server) handleNewInput(dev *C.struct_wlr_input_device) {
@@ -47,15 +49,25 @@ func (s *Server) handleNewInput(dev *C.struct_wlr_input_device) {
 
 func (s *Server) addKeyboard(dev *C.struct_wlr_input_device) {
 	kb := C.wlr_keyboard_from_input_device(dev)
-	k := &keyboard{s: s, kb: kb, virtual: C.wlr_input_device_get_virtual_keyboard(dev) != nil}
-	if !k.virtual {
+	k := &keyboard{s: s, kb: kb}
+	if vk := C.wlr_input_device_get_virtual_keyboard(dev); vk != nil {
+		k.virtual = true
+		k.virtualClient = C.wl_resource_get_client(vk.resource)
+	} else {
 		s.applyKeyboard(kb)
 	}
 
 	k.modifiers = listen(&kb.events.modifiers, func(unsafe.Pointer) {
+		s.modHeld(uint32(C.wlr_keyboard_get_modifiers(k.kb))&s.mod != 0)
+		// While the input method grabs the keyboard, it gets the
+		// modifiers instead of the application.
+		if g := s.ime.grabFor(k); g != nil {
+			C.wlr_input_method_keyboard_grab_v2_set_keyboard(g, k.kb)
+			C.wlr_input_method_keyboard_grab_v2_send_modifiers(g, &k.kb.modifiers)
+			return
+		}
 		C.wlr_seat_set_keyboard(s.seat, k.kb)
 		C.wlr_seat_keyboard_notify_modifiers(s.seat, &k.kb.modifiers)
-		s.modHeld(uint32(C.wlr_keyboard_get_modifiers(k.kb))&s.mod != 0)
 	})
 	k.key = listen(&kb.events.key, func(data unsafe.Pointer) {
 		k.handleKey((*C.struct_wlr_keyboard_key_event)(data))
@@ -75,6 +87,13 @@ func (k *keyboard) handleKey(ev *C.struct_wlr_keyboard_key_event) {
 	s := k.s
 	if ev.state == C.WL_KEYBOARD_KEY_STATE_PRESSED &&
 		(k.switchVT(ev.keycode) || k.runBinding(ev.keycode)) {
+		return
+	}
+	// Bindings come first; other keys go to the input method while it
+	// grabs the keyboard, as in sway.
+	if g := s.ime.grabFor(k); g != nil {
+		C.wlr_input_method_keyboard_grab_v2_set_keyboard(g, k.kb)
+		C.wlr_input_method_keyboard_grab_v2_send_key(g, ev.time_msec, ev.keycode, C.uint32_t(ev.state))
 		return
 	}
 	debugf("key: code=%d state=%d focused surface=%v",
