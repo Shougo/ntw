@@ -120,3 +120,21 @@ func placementFor(rules []rule, appID, title string) placement {
 	}
 	return p
 }
+
+// cmdRules lists the rules, one per line, as they were given.
+func cmdRules(s *Server, _ []string) (string, error) {
+	var lines []string
+	for _, r := range s.rules {
+		lines = append(lines, r.text)
+	}
+	return strings.Join(lines, "\n"), nil
+}
+
+func cmdRule(s *Server, args []string) (string, error) {
+	r, err := parseRule(args)
+	if err != nil {
+		return "", err
+	}
+	s.rules = append(s.rules, r)
+	return "", nil
+}

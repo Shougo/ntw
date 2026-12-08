@@ -6,7 +6,12 @@ package compositor
 // #include "wlr.h"
 import "C"
 
-import "slices"
+import (
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+)
 
 // viewBox is the area of the primary output left for windows: everything
 // between the top and bottom bars.
@@ -308,4 +313,107 @@ func (s *Server) closeView() {
 	if v, ok := s.ws.focused(); ok {
 		v.Close()
 	}
+}
+
+func cmdClose(s *Server, _ []string) (string, error) {
+	s.closeView()
+	return "", nil
+}
+
+func cmdWorkspace(s *Server, args []string) (string, error) {
+	// "workspace N name NAME" names a workspace for the bar; without
+	// NAME the name is removed.
+	if len(args) >= 2 && args[1] == "name" {
+		n, err := workspaceNumber(args[0])
+		if err != nil {
+			return "", err
+		}
+		s.wsNames[n-1] = strings.Join(args[2:], " ")
+		s.updateBar()
+		return "", nil
+	}
+	if len(args) != 1 {
+		return "", fmt.Errorf("want a number, next or prev")
+	}
+	switch args[0] {
+	case "next":
+		s.stepWorkspace(1)
+	case "prev":
+		s.stepWorkspace(-1)
+	default:
+		n, err := workspaceNumber(args[0])
+		if err != nil {
+			return "", err
+		}
+		s.switchWorkspace(n)
+	}
+	return "", nil
+}
+
+// workspaceNumber parses a workspace number from 1 to numWorkspaces.
+func workspaceNumber(s string) (int, error) {
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 1 || n > numWorkspaces {
+		return 0, fmt.Errorf("workspace wants a number from 1 to %d, not %q", numWorkspaces, s)
+	}
+	return n, nil
+}
+
+func cmdFloating(s *Server, args []string) (string, error) {
+	v, ok := s.ws.focused()
+	on, err := toggleArg(ok && s.ws.isFloat(v), args)
+	if err != nil || !ok {
+		return "", err
+	}
+	s.setFloating(v, on)
+	return "", nil
+}
+
+func cmdFullscreen(s *Server, args []string) (string, error) {
+	v, ok := s.ws.current().current()
+	cur := ok && v.Fullscreen()
+	on, err := toggleArg(cur, args)
+	if err != nil || !ok {
+		return "", err
+	}
+	s.setFullscreen(v, on)
+	return "", nil
+}
+
+// toggleArg returns the state "fullscreen ARGS" or "floating ARGS" asks
+// for when the current state is cur. No argument means toggle, as in sway.
+func toggleArg(cur bool, args []string) (bool, error) {
+	switch strings.Join(args, " ") {
+	case "", "toggle":
+		return !cur, nil
+	case "enable":
+		return true, nil
+	case "disable":
+		return false, nil
+	}
+	return cur, fmt.Errorf("want toggle, enable or disable, not %q", strings.Join(args, " "))
+}
+
+func cmdTab(s *Server, args []string) (string, error) {
+	switch strings.Join(args, " ") {
+	case "next":
+		s.nextView()
+	case "prev":
+		s.prevView()
+	case "move left":
+		s.moveView(-1)
+	case "move right":
+		s.moveView(1)
+	default:
+		if len(args) == 3 && args[0] == "move" && args[1] == "workspace" {
+			n, err := workspaceNumber(args[2])
+			if err != nil {
+				return "", err
+			}
+			s.moveViewToWorkspace(n)
+			return "", nil
+		}
+		return "", fmt.Errorf("unknown tab command %q", strings.Join(args, " "))
+	}
+	return "", nil
 }

@@ -5,6 +5,7 @@ import "C"
 
 import (
 	"errors"
+	"fmt"
 	"unsafe"
 )
 
@@ -145,4 +146,36 @@ func (s *Server) setTouchpad(kv map[string]string) error {
 		s.applyTouchpad(dev)
 	}
 	return nil
+}
+
+func cmdTouchpad(s *Server, args []string) (string, error) {
+	kv, err := keyValues(args, "accel", "tap", "dwt", "natural-scroll")
+	if err != nil {
+		return "", err
+	}
+	return "", s.setTouchpad(kv)
+}
+
+func cmdKeyboard(s *Server, args []string) (string, error) {
+	if len(args) == 0 {
+		return "", fmt.Errorf("want xkb or repeat")
+	}
+	switch args[0] {
+	case "xkb":
+		kv, err := keyValues(args[1:], "rules", "model", "layout", "variant", "options")
+		if err != nil {
+			return "", err
+		}
+		n := s.xkb
+		n.set(kv)
+		return "", s.setXKB(n)
+	case "repeat":
+		r, err := parseRepeat(args[1:])
+		if err != nil {
+			return "", err
+		}
+		s.setRepeat(r)
+		return "", nil
+	}
+	return "", fmt.Errorf("want xkb or repeat, not %q", args[0])
 }

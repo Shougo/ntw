@@ -135,3 +135,63 @@ func (s *Server) findBinding(held uint32, sym C.xkb_keysym_t, inhibited bool) *b
 	}
 	return nil
 }
+
+// cmdBindings lists the bindings, one per line: keys, a tab, the command.
+func cmdBindings(s *Server, _ []string) (string, error) {
+	var lines []string
+	for _, b := range s.bindings {
+		keys := b.keys
+		if b.inhibited {
+			keys = "--inhibited " + keys
+		}
+		lines = append(lines, keys+"\t"+strings.Join(b.args, " "))
+	}
+	return strings.Join(lines, "\n"), nil
+}
+
+func cmdBind(s *Server, args []string) (string, error) {
+	inhibited := len(args) > 0 && args[0] == "--inhibited"
+	if inhibited {
+		args = args[1:]
+	}
+	if len(args) < 2 {
+		return "", fmt.Errorf("want keys and a command")
+	}
+	return "", s.bindWith(args[0], args[1:], inhibited)
+}
+
+func cmdUnbind(s *Server, args []string) (string, error) {
+	if len(args) != 1 {
+		return "", fmt.Errorf("want keys")
+	}
+	return "", s.unbind(args[0])
+}
+
+func cmdSet(s *Server, args []string) (string, error) {
+	if len(args) != 2 || args[0] != "mod" {
+		return "", fmt.Errorf("unknown setting")
+	}
+	m, ok := modNames[args[1]]
+	if !ok {
+		return "", fmt.Errorf("unknown modifier %q", args[1])
+	}
+	if s.modLocked {
+		debugf("set mod %s ignored: -mod was given", args[1])
+		return "", nil
+	}
+	s.mod = m
+	return "", nil
+}
+
+// SetMod sets the binding modifier from the -mod flag. It wins over
+// "set mod" in the init file, so a nested test session can use another
+// modifier than the real session without editing the init file.
+func (s *Server) SetMod(name string) error {
+	m, ok := modNames[name]
+	if !ok {
+		return fmt.Errorf("unknown modifier %q (want super or alt)", name)
+	}
+	s.mod = m
+	s.modLocked = true
+	return nil
+}

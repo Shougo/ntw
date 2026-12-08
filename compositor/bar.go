@@ -12,6 +12,7 @@ import (
 	"math"
 	"runtime/cgo"
 	"strconv"
+	"strings"
 
 	"github.com/Shougo/ntw/bar"
 )
@@ -357,4 +358,21 @@ func (s *Server) barHeights() (top, bottom int) {
 		bottom = s.bar.height
 	}
 	return s.bar.height, bottom
+}
+
+func cmdBar(s *Server, args []string) (string, error) {
+	if len(args) == 0 {
+		return "", fmt.Errorf("want status-command or mode")
+	}
+	switch args[0] {
+	case "mode":
+		if len(args) != 2 {
+			return "", fmt.Errorf("want one mode")
+		}
+		return "", s.setBarMode(args[1])
+	case "status-command":
+		// Without a command, the status program is stopped.
+		return "", s.setStatusCommand(strings.Join(args[1:], " "))
+	}
+	return "", fmt.Errorf("unknown bar command %q", args[0])
 }
