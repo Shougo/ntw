@@ -457,8 +457,7 @@ func (v *xdgView) layoutBorder(w, h int) {
 		{-b, 0, b, h},        // left
 		{w, 0, b, h},         // right
 	} {
-		C.wlr_scene_node_set_position(&v.border[i].node, C.int(r.x), C.int(r.y))
-		C.wlr_scene_rect_set_size(v.border[i], C.int(r.w), C.int(r.h))
+		placeRect(v.border[i], r)
 		// Keep the border below popups, which are drawn in the same tree.
 		C.wlr_scene_node_lower_to_bottom(&v.border[i].node)
 	}
@@ -553,7 +552,7 @@ func (s *Server) unconstrainPopup(p *C.struct_wlr_xdg_popup) {
 		return
 	}
 	x, y, w, h := s.primary.box()
-	b := C.struct_wlr_box{x: C.int(x - sx), y: C.int(y - sy), width: C.int(w), height: C.int(h)}
+	b := box{x - sx, y - sy, w, h}.wlr()
 	C.wlr_xdg_popup_unconstrain_from_box(p, &b)
 }
 

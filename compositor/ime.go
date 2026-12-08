@@ -326,7 +326,9 @@ func (r *imeRelay) placePopups() {
 		var sx, sy int
 		sx, sy, ok = surfaceOrigin(t.ti.focused_surface)
 		rect := t.ti.current.cursor_rectangle
-		cursor = box{sx + int(rect.x), sy + int(rect.y), int(rect.width), int(rect.height)}
+		cursor = boxOf(rect)
+		cursor.x += sx
+		cursor.y += sy
 		if r.s.primary != nil {
 			x, y, w, h := r.s.primary.box()
 			area = box{x, y, w, h}
@@ -340,8 +342,7 @@ func (r *imeRelay) placePopups() {
 			C.wlr_scene_node_set_position(&ip.tree.node, C.int(x), C.int(y))
 			// Tell the input method where the text cursor is, relative
 			// to the candidate window.
-			rel := C.struct_wlr_box{x: C.int(cursor.x - x), y: C.int(cursor.y - y),
-				width: C.int(cursor.w), height: C.int(cursor.h)}
+			rel := box{cursor.x - x, cursor.y - y, cursor.w, cursor.h}.wlr()
 			C.wlr_input_popup_surface_v2_send_text_input_rectangle(ip.p, &rel)
 		}
 		if show != ip.shown {

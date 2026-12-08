@@ -123,7 +123,7 @@ func (s *Server) arrangeLayers(o *output) {
 		return
 	}
 	x, y, w, h := o.box()
-	full := C.struct_wlr_box{x: C.int(x), y: C.int(y), width: C.int(w), height: C.int(h)}
+	full := box{x, y, w, h}.wlr()
 	usable := full
 
 	infos := make([]layerInfo, len(o.layers))
@@ -138,7 +138,7 @@ func (s *Server) arrangeLayers(o *output) {
 		C.wlr_scene_layer_surface_v1_configure(o.layers[i].scene, &full, &usable)
 	}
 
-	u := box{int(usable.x), int(usable.y), int(usable.width), int(usable.height)}
+	u := boxOf(usable)
 	if u == o.usable {
 		return
 	}

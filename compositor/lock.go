@@ -158,8 +158,7 @@ func (s *Server) paintLock() {
 			continue
 		}
 		x, y, w, h := o.box()
-		C.wlr_scene_node_set_position(&o.lockBg.node, C.int(x), C.int(y))
-		C.wlr_scene_rect_set_size(o.lockBg, C.int(w), C.int(h))
+		placeRect(o.lockBg, box{x, y, w, h})
 		C.wlr_scene_rect_set_color(o.lockBg, color)
 	}
 }

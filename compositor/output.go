@@ -86,23 +86,20 @@ func (s *Server) listOutputs() string {
 
 // applyOutput turns o on or off and, when scale is not 0, sets its scale.
 func (s *Server) applyOutput(o *output, on bool, scale float64) error {
-	state := (*C.struct_wlr_output_state)(C.calloc(1, C.sizeof_struct_wlr_output_state))
-	defer C.free(unsafe.Pointer(state))
-	C.wlr_output_state_init(state)
-	defer C.wlr_output_state_finish(state)
-	changed := false
-	if on != bool(o.wlr.enabled) {
-		C.wlr_output_state_set_enabled(state, C.bool(on))
-		changed = true
-	}
-	if scale > 0 && C.float(scale) != o.wlr.scale {
-		C.wlr_output_state_set_scale(state, C.float(scale))
-		changed = true
-	}
-	if !changed {
+	setOn := on != bool(o.wlr.enabled)
+	setScale := scale > 0 && C.float(scale) != o.wlr.scale
+	if !setOn && !setScale {
 		return nil
 	}
-	if !C.wlr_output_commit_state(o.wlr, state) {
+	ok := commitOutputState(o.wlr, func(state *C.struct_wlr_output_state) {
+		if setOn {
+			C.wlr_output_state_set_enabled(state, C.bool(on))
+		}
+		if setScale {
+			C.wlr_output_state_set_scale(state, C.float(scale))
+		}
+	})
+	if !ok {
 		return fmt.Errorf("output %s: the change was refused", C.GoString(o.wlr.name))
 	}
 	log.Printf("ntw: output %s: power %v scale %g", C.GoString(o.wlr.name), on, float64(o.wlr.scale))
@@ -276,24 +273,47 @@ type output struct {
 // box is a rectangle in layout coordinates.
 type box struct{ x, y, w, h int }
 
-func (s *Server) handleNewOutput(wlrOutput *C.struct_wlr_output) {
-	C.wlr_output_init_render(wlrOutput, s.allocator, s.renderer)
+// wlr returns b as the struct wlroots takes.
+func (b box) wlr() C.struct_wlr_box {
+	return C.struct_wlr_box{x: C.int(b.x), y: C.int(b.y), width: C.int(b.w), height: C.int(b.h)}
+}
 
-	// The state is passed by pointer and filled in by wlroots, so allocate it
-	// in C memory.
+// boxOf converts a box from wlroots.
+func boxOf(b C.struct_wlr_box) box {
+	return box{int(b.x), int(b.y), int(b.width), int(b.height)}
+}
+
+// placeRect moves and resizes a scene rect to cover b.
+func placeRect(r *C.struct_wlr_scene_rect, b box) {
+	C.wlr_scene_node_set_position(&r.node, C.int(b.x), C.int(b.y))
+	C.wlr_scene_rect_set_size(r, C.int(b.w), C.int(b.h))
+}
+
+// commitOutputState commits the changes set makes to a new output state.
+// The state is passed by pointer and filled in by wlroots, so it lives in
+// C memory; it is freed before returning.
+func commitOutputState(o *C.struct_wlr_output, set func(*C.struct_wlr_output_state)) bool {
 	state := (*C.struct_wlr_output_state)(C.calloc(1, C.sizeof_struct_wlr_output_state))
 	defer C.free(unsafe.Pointer(state))
 	C.wlr_output_state_init(state)
-	C.wlr_output_state_set_enabled(state, true)
-	if mode := C.wlr_output_preferred_mode(wlrOutput); mode != nil {
-		C.wlr_output_state_set_mode(state, mode)
-	}
-	// A scale set by "output" before this output was plugged in.
-	if f := scaleFor(s.outputScales, C.GoString(wlrOutput.name)); f > 0 {
-		C.wlr_output_state_set_scale(state, C.float(f))
-	}
-	ok := C.wlr_output_commit_state(wlrOutput, state)
-	C.wlr_output_state_finish(state)
+	defer C.wlr_output_state_finish(state)
+	set(state)
+	return bool(C.wlr_output_commit_state(o, state))
+}
+
+func (s *Server) handleNewOutput(wlrOutput *C.struct_wlr_output) {
+	C.wlr_output_init_render(wlrOutput, s.allocator, s.renderer)
+
+	ok := commitOutputState(wlrOutput, func(state *C.struct_wlr_output_state) {
+		C.wlr_output_state_set_enabled(state, true)
+		if mode := C.wlr_output_preferred_mode(wlrOutput); mode != nil {
+			C.wlr_output_state_set_mode(state, mode)
+		}
+		// A scale set by "output" before this output was plugged in.
+		if f := scaleFor(s.outputScales, C.GoString(wlrOutput.name)); f > 0 {
+			C.wlr_output_state_set_scale(state, C.float(f))
+		}
+	})
 	if !ok {
 		log.Printf("ntw: failed to enable output %s", C.GoString(wlrOutput.name))
 	}
@@ -356,8 +376,7 @@ func (o *output) resizeBackground() {
 		return
 	}
 	x, y, w, h := o.box()
-	C.wlr_scene_node_set_position(&o.bg.node, C.int(x), C.int(y))
-	C.wlr_scene_rect_set_size(o.bg, C.int(w), C.int(h))
+	placeRect(o.bg, box{x, y, w, h})
 }
 
 func (o *output) handleFrame() {
