@@ -42,10 +42,10 @@ func init() {
 			}
 			return "", s.setTouchpad(kv)
 		}},
-		"spawn":     {"spawn SHELL-COMMAND", cmdSpawn},
-		"bar":       {"bar status-command [SHELL-COMMAND] | bar mode dock|hide|invisible|toggle", cmdBar},
-		"tab":       {"tab next|prev|move left|move right|move workspace N", cmdTab},
-		"workspace": {"workspace N|next|prev", cmdWorkspace},
+		"spawn":      {"spawn SHELL-COMMAND", cmdSpawn},
+		"bar":        {"bar status-command [SHELL-COMMAND] | bar mode dock|hide|invisible|toggle", cmdBar},
+		"tab":        {"tab next|prev|move left|move right|move workspace N", cmdTab},
+		"workspace":  {"workspace N|next|prev", cmdWorkspace},
 		"fullscreen": {"fullscreen [toggle|enable|disable]", cmdFullscreen},
 		"close": {"close", func(s *Server, _ []string) (string, error) {
 			s.closeView()

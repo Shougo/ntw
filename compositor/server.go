@@ -77,6 +77,8 @@ type Server struct {
 	reqSelection *listener
 	reqPrimary   *listener
 
+	newDecoration *listener
+
 	socket string
 }
 
@@ -171,6 +173,7 @@ func NewServer() (*Server, error) {
 	s.newPopup = listen(&s.xdgShell.events.new_popup, func(data unsafe.Pointer) {
 		newXDGPopup((*C.struct_wlr_xdg_popup)(data))
 	})
+	s.initDecorations()
 
 	seatName := C.CString("seat0")
 	s.seat = C.wlr_seat_create(s.display, seatName)
@@ -280,6 +283,7 @@ func (s *Server) Destroy() {
 	s.newInput.remove()
 	s.reqSelection.remove()
 	s.reqPrimary.remove()
+	s.newDecoration.remove()
 	s.cursor.destroy()
 	// Output destroy handlers run later (from wlr_backend_destroy) and
 	// call arrange; it must not touch the destroyed cursor.
