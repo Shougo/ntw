@@ -55,16 +55,19 @@ func newCursor(s *Server) *cursor {
 	c.xcmgr = C.wlr_xcursor_manager_create(nil, cursorSize)
 
 	c.motion = listen(&c.wlr.events.motion, func(data unsafe.Pointer) {
+		s.activity()
 		ev := (*C.struct_wlr_pointer_motion_event)(data)
 		C.wlr_cursor_move(c.wlr, &ev.pointer.base, ev.delta_x, ev.delta_y)
 		c.pointerMoved(ev.time_msec)
 	})
 	c.motionAbs = listen(&c.wlr.events.motion_absolute, func(data unsafe.Pointer) {
+		s.activity()
 		ev := (*C.struct_wlr_pointer_motion_absolute_event)(data)
 		C.wlr_cursor_warp_absolute(c.wlr, &ev.pointer.base, ev.x, ev.y)
 		c.pointerMoved(ev.time_msec)
 	})
 	c.button = listen(&c.wlr.events.button, func(data unsafe.Pointer) {
+		s.activity()
 		ev := (*C.struct_wlr_pointer_button_event)(data)
 		if ev.state != C.WL_POINTER_BUTTON_STATE_PRESSED {
 			if c.mode != grabNone {
@@ -94,6 +97,7 @@ func newCursor(s *Server) *cursor {
 		C.wlr_seat_pointer_notify_button(s.seat, ev.time_msec, ev.button, ev.state)
 	})
 	c.axis = listen(&c.wlr.events.axis, func(data unsafe.Pointer) {
+		s.activity()
 		ev := (*C.struct_wlr_pointer_axis_event)(data)
 		C.wlr_seat_pointer_notify_axis(s.seat, ev.time_msec, ev.orientation,
 			ev.delta, ev.delta_discrete, ev.source, ev.relative_direction)

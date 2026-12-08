@@ -70,7 +70,8 @@ type Server struct {
 	locked        bool
 	lockAbandoned bool
 
-	ime *imeRelay
+	ime  *imeRelay
+	idle *idle
 
 	views map[*C.struct_wlr_xdg_toplevel]*xdgView
 
@@ -279,6 +280,7 @@ func NewServer() (*Server, error) {
 	s.initProtocols()
 	s.initDragAndDrop()
 	s.initDragHover()
+	s.initIdle()
 	s.newInput = listen(&s.backend.events.new_input, func(data unsafe.Pointer) {
 		s.handleNewInput((*C.struct_wlr_input_device)(data))
 	})
@@ -376,6 +378,7 @@ func (s *Server) Destroy() {
 	s.reqCursorShape.remove()
 	s.reqStartDrag.remove()
 	s.destroyDragHover()
+	s.idle.destroy()
 	s.startDrag.remove()
 	if s.lock != nil {
 		s.lock.finish()
@@ -620,6 +623,9 @@ func (s *Server) showCurrent() {
 	if t := s.layers[C.ZWLR_LAYER_SHELL_V1_LAYER_TOP]; t != nil {
 		C.wlr_scene_node_set_enabled(&t.node, C.bool(!s.currentFullscreen() && !s.locked))
 	}
+	// What is on screen changed: an inhibitor may have come into view or
+	// gone out of it.
+	s.idle.update()
 	// The surface under the pointer changed even though the pointer did
 	// not move.
 	if s.cursor != nil {
