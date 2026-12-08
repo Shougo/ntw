@@ -44,7 +44,7 @@ func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
 
 	// The scene tree follows the surface: wlroots destroys it with the
 	// xdg_surface. Popups look up their parent's tree through base.data.
-	v.tree = C.wlr_scene_xdg_surface_create(&s.scene.tree, tl.base)
+	v.tree = C.wlr_scene_xdg_surface_create(s.viewTree, tl.base)
 	tl.base.data = unsafe.Pointer(v.tree)
 	C.wlr_scene_node_set_enabled(&v.tree.node, false)
 
@@ -171,13 +171,19 @@ type xdgPopup struct {
 }
 
 func newXDGPopup(p *C.struct_wlr_xdg_popup) {
-	parent := C.wlr_xdg_surface_try_from_wlr_surface(p.parent)
-	if parent == nil || parent.data == nil {
-		// The parent is not an xdg surface (for example a layer surface,
-		// which ntw does not support yet).
+	// A layer surface's popup has no parent yet when xdg-shell announces
+	// it; the layer surface announces it again once it has one.
+	if p.parent == nil {
 		return
 	}
-	parentTree := (*C.struct_wlr_scene_tree)(parent.data)
+	var parentTree *C.struct_wlr_scene_tree
+	if parent := C.wlr_xdg_surface_try_from_wlr_surface(p.parent); parent != nil && parent.data != nil {
+		parentTree = (*C.struct_wlr_scene_tree)(parent.data)
+	} else if t := layerTreeOf(p.parent); t != nil {
+		parentTree = t
+	} else {
+		return
+	}
 	p.base.data = unsafe.Pointer(C.wlr_scene_xdg_surface_create(parentTree, p.base))
 
 	pp := &xdgPopup{p: p}

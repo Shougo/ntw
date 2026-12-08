@@ -1,6 +1,6 @@
 package compositor
 
-// #cgo CFLAGS: -DWLR_USE_UNSTABLE
+// #cgo CFLAGS: -DWLR_USE_UNSTABLE -I${SRCDIR}/protocol
 // #cgo pkg-config: wlroots-0.20 wayland-server xkbcommon libinput
 // #include "wlr.h"
 // #include "bridge.h"
@@ -44,6 +44,13 @@ type Server struct {
 	cursor      *cursor
 	bar         *bars
 
+	// Scene trees, from the bottom: layer shell background and bottom,
+	// windows, bars, layer shell top and overlay. Output backgrounds are
+	// below all of them.
+	layers   [numLayers]*C.struct_wlr_scene_tree
+	viewTree *C.struct_wlr_scene_tree
+	barTree  *C.struct_wlr_scene_tree
+
 	status       *statusCommand // nil without "bar status-command"
 	statusBlocks []bar.Block
 
@@ -60,6 +67,9 @@ type Server struct {
 
 	ws      workspaces[View]
 	focused View
+	// layerFocus is a layer surface that has the keyboard instead of
+	// focused, such as a launcher.
+	layerFocus *layerSurface
 
 	mod       uint32 // the modifier "mod" stands for in key bindings
 	modLocked bool   // set by -mod; "set mod" is then ignored
@@ -78,6 +88,7 @@ type Server struct {
 	reqPrimary   *listener
 
 	newDecoration *listener
+	newLayer      *listener
 
 	socket string
 }
@@ -90,7 +101,15 @@ type output struct {
 	frame *listener
 	state *listener
 	dtor  *listener
+
+	layers []*layerSurface
+	// usable is the area layer surfaces with an exclusive zone (a panel)
+	// leave free; zero until the layers are first arranged.
+	usable box
 }
+
+// box is a rectangle in layout coordinates.
+type box struct{ x, y, w, h int }
 
 // debug enables ntw's own debug log (debugf) as well as wlroots'.
 var debug bool
@@ -160,6 +179,13 @@ func NewServer() (*Server, error) {
 	s.layout = C.wlr_output_layout_create(s.display)
 	s.scene = C.wlr_scene_create()
 	s.sceneLayout = C.wlr_scene_attach_output_layout(s.scene, s.layout)
+	newTree := func() *C.struct_wlr_scene_tree { return C.wlr_scene_tree_create(&s.scene.tree) }
+	s.layers[C.ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND] = newTree()
+	s.layers[C.ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM] = newTree()
+	s.viewTree = newTree()
+	s.barTree = newTree()
+	s.layers[C.ZWLR_LAYER_SHELL_V1_LAYER_TOP] = newTree()
+	s.layers[C.ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY] = newTree()
 	s.bar = newBars(s)
 
 	s.newOutput = listen(&s.backend.events.new_output, func(data unsafe.Pointer) {
@@ -174,6 +200,7 @@ func NewServer() (*Server, error) {
 		newXDGPopup((*C.struct_wlr_xdg_popup)(data))
 	})
 	s.initDecorations()
+	s.initLayerShell()
 
 	seatName := C.CString("seat0")
 	s.seat = C.wlr_seat_create(s.display, seatName)
@@ -284,6 +311,7 @@ func (s *Server) Destroy() {
 	s.reqSelection.remove()
 	s.reqPrimary.remove()
 	s.newDecoration.remove()
+	s.newLayer.remove()
 	s.cursor.destroy()
 	// Output destroy handlers run later (from wlr_backend_destroy) and
 	// call arrange; it must not touch the destroyed cursor.
@@ -348,6 +376,7 @@ func (s *Server) handleNewOutput(wlrOutput *C.struct_wlr_output) {
 		ev := (*C.struct_wlr_output_event_request_state)(data)
 		C.wlr_output_commit_state(o.wlr, ev.state)
 		o.resizeBackground()
+		s.arrangeLayers(o)
 		if o == s.primary {
 			s.arrange()
 		}
@@ -363,6 +392,7 @@ func (s *Server) handleNewOutput(wlrOutput *C.struct_wlr_output) {
 	// Keep the background below the windows created before this output.
 	C.wlr_scene_node_lower_to_bottom(&o.bg.node)
 	o.resizeBackground()
+	s.arrangeLayers(o)
 
 	if s.primary == nil {
 		s.primary = o
@@ -370,6 +400,15 @@ func (s *Server) handleNewOutput(wlrOutput *C.struct_wlr_output) {
 	}
 
 	log.Printf("ntw: output %s added", C.GoString(wlrOutput.name))
+}
+
+// usableBox is the part of the output that layer surfaces with an
+// exclusive zone leave free: the space for the bars and windows.
+func (o *output) usableBox() (x, y, w, h int) {
+	if u := o.usable; u.w > 0 && u.h > 0 {
+		return u.x, u.y, u.w, u.h
+	}
+	return o.box()
 }
 
 // box returns the output's position in the layout and its size.
@@ -406,6 +445,7 @@ func (o *output) handleDestroy() {
 	o.frame.remove()
 	o.state.remove()
 	o.dtor.remove()
+	o.destroyLayers()
 	if o.bg != nil {
 		C.wlr_scene_node_destroy(&o.bg.node)
 		o.bg = nil
@@ -434,7 +474,7 @@ func (s *Server) viewBox() (x, y, w, h int, ok bool) {
 	if s.primary == nil {
 		return 0, 0, 0, 0, false
 	}
-	x, y, w, h = s.primary.box()
+	x, y, w, h = s.primary.usableBox()
 	top, bottom := s.barHeights()
 	return x, y + top, w, max(h-top-bottom, 1), true
 }
@@ -486,6 +526,11 @@ func (s *Server) showCurrent() {
 		s.focus(cur)
 	}
 	s.updateBar()
+	// A fullscreen window covers the top layer (panels), as in sway;
+	// overlay surfaces such as notifications stay above it.
+	if t := s.layers[C.ZWLR_LAYER_SHELL_V1_LAYER_TOP]; t != nil {
+		C.wlr_scene_node_set_enabled(&t.node, C.bool(!s.currentFullscreen()))
+	}
 	// The surface under the pointer changed even though the pointer did
 	// not move.
 	if s.cursor != nil {
@@ -511,22 +556,33 @@ func (s *Server) focus(v View) {
 	s.focused = v
 	if v == nil {
 		debugf("focus: none")
-		C.wlr_seat_keyboard_notify_clear_focus(s.seat)
+		s.refocusKeyboard()
 		return
 	}
 	v.Activate(true)
-	s.enterKeyboard(v)
+	s.refocusKeyboard()
 }
 
-// enterKeyboard gives the keyboard focus to v's surface.
-func (s *Server) enterKeyboard(v View) {
+// refocusKeyboard gives the keyboard to the layer surface that asked for
+// it, or else to the focused view.
+func (s *Server) refocusKeyboard() {
+	var surf *C.struct_wlr_surface
+	switch {
+	case s.layerFocus != nil:
+		surf = s.layerFocus.ls.surface
+	case s.focused != nil:
+		surf = s.focused.Surface()
+	default:
+		C.wlr_seat_keyboard_notify_clear_focus(s.seat)
+		return
+	}
 	kb := C.wlr_seat_get_keyboard(s.seat)
-	debugf("keyboard enter: app_id=%q seat keyboard=%v", v.AppID(), kb != nil)
+	debugf("keyboard enter: layer=%v seat keyboard=%v", s.layerFocus != nil, kb != nil)
 	if kb != nil {
-		C.wlr_seat_keyboard_notify_enter(s.seat, v.Surface(),
+		C.wlr_seat_keyboard_notify_enter(s.seat, surf,
 			&kb.keycodes[0], kb.num_keycodes, &kb.modifiers)
 	} else {
-		C.wlr_seat_keyboard_notify_enter(s.seat, v.Surface(), nil, 0, nil)
+		C.wlr_seat_keyboard_notify_enter(s.seat, surf, nil, 0, nil)
 	}
 }
 

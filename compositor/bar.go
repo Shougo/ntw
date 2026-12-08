@@ -76,8 +76,8 @@ func (b *bars) bottomShown() bool {
 
 func newBars(s *Server) *bars {
 	b := &bars{
-		top:    C.wlr_scene_buffer_create(&s.scene.tree, nil),
-		bottom: C.wlr_scene_buffer_create(&s.scene.tree, nil),
+		top:    C.wlr_scene_buffer_create(s.barTree, nil),
+		bottom: C.wlr_scene_buffer_create(s.barTree, nil),
 	}
 	f, err := bar.LoadFont(barFonts, barSizePt, barDPI)
 	if err != nil {
@@ -103,7 +103,8 @@ func (s *Server) updateBar() {
 		C.wlr_scene_node_set_enabled(&b.bottom.node, false)
 		return
 	}
-	x, y, w, h := s.primary.box()
+	// The bars sit inside the area layer surfaces leave free.
+	x, y, w, h := s.primary.usableBox()
 
 	cur, _ := s.ws.current().current()
 	tabs := make([]bar.Tab, len(s.ws.current().items))
@@ -161,7 +162,7 @@ func (s *Server) modHeld(held bool) {
 	}
 }
 
-// showImage puts img on node at (x, y) in the layout, above every view.
+// showImage puts img on node at (x, y) in the layout.
 func showImage(node *C.struct_wlr_scene_buffer, img *image.RGBA, x, y int) {
 	// The buffer owns a C copy of the pixels; the scene takes its own
 	// reference, so drop ours right away.
@@ -176,8 +177,6 @@ func showImage(node *C.struct_wlr_scene_buffer, img *image.RGBA, x, y int) {
 
 	C.wlr_scene_node_set_position(&node.node, C.int(x), C.int(y))
 	C.wlr_scene_node_set_enabled(&node.node, true)
-	// Views created later are stacked above the bars; keep them on top.
-	C.wlr_scene_node_raise_to_top(&node.node)
 }
 
 // barHeights are the space the top and bottom bars take on the primary

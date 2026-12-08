@@ -37,8 +37,8 @@ func (s *Server) handleNewInput(dev *C.struct_wlr_input_device) {
 	// A keyboard can appear after a window got the focus (the nested
 	// backend creates its keyboard late). Enter the focused surface again
 	// so the client learns the keyboard focus with the new keyboard.
-	if dev._type == C.WLR_INPUT_DEVICE_KEYBOARD && s.focused != nil {
-		s.enterKeyboard(s.focused)
+	if dev._type == C.WLR_INPUT_DEVICE_KEYBOARD {
+		s.refocusKeyboard()
 	}
 }
 
