@@ -47,6 +47,7 @@ func init() {
 		"tab":       {"tab next|prev|move left|move right|move workspace N", cmdTab},
 		"workspace": {"workspace N|next|prev | workspace N name [NAME]", cmdWorkspace},
 		"rule":      {"rule [app_id=REGEXP] [title=REGEXP] floating|tab|fullscreen|workspace N", cmdRule},
+		"output":    {"output [NAME|* power on|off|toggle | NAME|* scale FACTOR]", cmdOutput},
 		"rules": {"rules", func(s *Server, _ []string) (string, error) {
 			var lines []string
 			for _, r := range s.rules {

@@ -73,6 +73,11 @@ type Server struct {
 	ime  *imeRelay
 	idle *idle
 
+	// outputScales are the scales "output NAME scale" set, by output
+	// name or "*", applied again to outputs plugged in later.
+	outputScales   map[string]float64
+	setOutputPower *listener
+
 	views map[*C.struct_wlr_xdg_toplevel]*xdgView
 
 	status       *statusCommand // nil without "bar status-command"
@@ -172,12 +177,13 @@ func SetDebug(on bool) {
 // does not start the backend; call Start for that.
 func NewServer() (*Server, error) {
 	s := &Server{
-		outputs:   map[*C.struct_wlr_output]*output{},
-		keyboards: map[*C.struct_wlr_keyboard]*keyboard{},
-		pointers:  map[*C.struct_wlr_input_device]struct{}{},
-		views:     map[*C.struct_wlr_xdg_toplevel]*xdgView{},
-		repeat:    defaultRepeat,
-		mod:       C.WLR_MODIFIER_LOGO,
+		outputs:      map[*C.struct_wlr_output]*output{},
+		keyboards:    map[*C.struct_wlr_keyboard]*keyboard{},
+		pointers:     map[*C.struct_wlr_input_device]struct{}{},
+		views:        map[*C.struct_wlr_xdg_toplevel]*xdgView{},
+		outputScales: map[string]float64{},
+		repeat:       defaultRepeat,
+		mod:          C.WLR_MODIFIER_LOGO,
 	}
 
 	s.display = C.wl_display_create()
@@ -281,6 +287,7 @@ func NewServer() (*Server, error) {
 	s.initDragAndDrop()
 	s.initDragHover()
 	s.initIdle()
+	s.initOutputPower()
 	s.newInput = listen(&s.backend.events.new_input, func(data unsafe.Pointer) {
 		s.handleNewInput((*C.struct_wlr_input_device)(data))
 	})
@@ -379,6 +386,7 @@ func (s *Server) Destroy() {
 	s.reqStartDrag.remove()
 	s.destroyDragHover()
 	s.idle.destroy()
+	s.setOutputPower.remove()
 	s.startDrag.remove()
 	if s.lock != nil {
 		s.lock.finish()
@@ -436,6 +444,10 @@ func (s *Server) handleNewOutput(wlrOutput *C.struct_wlr_output) {
 	if mode := C.wlr_output_preferred_mode(wlrOutput); mode != nil {
 		C.wlr_output_state_set_mode(state, mode)
 	}
+	// A scale set by "output" before this output was plugged in.
+	if f := scaleFor(s.outputScales, C.GoString(wlrOutput.name)); f > 0 {
+		C.wlr_output_state_set_scale(state, C.float(f))
+	}
 	ok := C.wlr_output_commit_state(wlrOutput, state)
 	C.wlr_output_state_finish(state)
 	if !ok {
@@ -447,12 +459,7 @@ func (s *Server) handleNewOutput(wlrOutput *C.struct_wlr_output) {
 	o.state = listen(&wlrOutput.events.request_state, func(data unsafe.Pointer) {
 		ev := (*C.struct_wlr_output_event_request_state)(data)
 		C.wlr_output_commit_state(o.wlr, ev.state)
-		o.resizeBackground()
-		s.arrangeLayers(o)
-		s.relayoutLock(o)
-		if o == s.primary {
-			s.arrange()
-		}
+		s.outputChanged(o)
 	})
 	o.dtor = listen(&wlrOutput.events.destroy, func(unsafe.Pointer) { o.handleDestroy() })
 	s.outputs[wlrOutput] = o
@@ -469,6 +476,9 @@ func (s *Server) handleNewOutput(wlrOutput *C.struct_wlr_output) {
 	o.lockBg = C.wlr_scene_rect_create(s.lockTree, 0, 0, &lockColor[0])
 	C.wlr_scene_node_lower_to_bottom(&o.lockBg.node)
 	s.paintLock()
+	if s.cursor != nil {
+		C.wlr_xcursor_manager_load(s.cursor.xcmgr, wlrOutput.scale)
+	}
 
 	if s.primary == nil {
 		s.primary = o

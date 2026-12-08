@@ -5,12 +5,14 @@ import "C"
 
 import "unsafe"
 
-// wlroots does not install the protocol header its layer shell header
-// includes, so it is generated here and kept in the repository; building
+// wlroots does not install the protocol headers its layer shell and output
+// power headers include, so they are generated here and kept in the
+// repository; building
 // ntw then needs no wlr-protocols package. Regenerate it with
 // "go generate ./compositor" when wlroots moves to a new protocol version.
 //
 //go:generate sh -c "wayland-scanner server-header ${WLR_PROTOCOLS:-/usr/share/wlr-protocols}/unstable/wlr-layer-shell-unstable-v1.xml protocol/wlr-layer-shell-unstable-v1-protocol.h"
+//go:generate sh -c "wayland-scanner server-header ${WLR_PROTOCOLS:-/usr/share/wlr-protocols}/unstable/wlr-output-power-management-unstable-v1.xml protocol/wlr-output-power-management-unstable-v1-protocol.h"
 
 // Layer shell surfaces are notifications (mako), launchers (fuzzel,
 // wofi), lock screens' helpers, wallpapers (swaybg) and panels. Each sits
