@@ -4,6 +4,7 @@ package bar
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"strconv"
@@ -20,6 +21,23 @@ import (
 // such as ⛁ ⚡ ☻ in a third font.
 type Font struct {
 	faces []face
+	// scale is the font's DPI over 96. Paddings and borders, given in
+	// pixels at 96 DPI, are multiplied by it (px), so a bar drawn for a
+	// scaled output keeps its proportions.
+	scale float64
+}
+
+// px converts a length in pixels at 96 DPI to pixels at the font's DPI;
+// a nonzero length stays at least 1.
+func (f *Font) px(n int) int {
+	if f.scale <= 0 {
+		return n
+	}
+	v := int(math.Round(float64(n) * f.scale))
+	if n > 0 && v < 1 {
+		v = 1
+	}
+	return v
 }
 
 type face struct {
@@ -57,7 +75,7 @@ func NewFont(datas [][]byte, indexes []int, sizePt, dpi float64) (*Font, error) 
 	if len(datas) == 0 {
 		return nil, fmt.Errorf("bar: no fonts")
 	}
-	f := &Font{}
+	f := &Font{scale: dpi / 96}
 	for i, data := range datas {
 		sf, err := parse(data, indexes[i])
 		if err != nil {

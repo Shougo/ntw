@@ -8,6 +8,8 @@ import "unsafe"
 // Small protocols applications expect, with nothing for ntw to decide:
 //
 //   - viewporter: scale and crop a surface (video players, browsers);
+//   - fractional-scale: on an output scaled by 1.25, applications draw at
+//     that scale instead of 2 scaled down, so text stays sharp;
 //   - single-pixel-buffer: a one-color buffer, for backgrounds;
 //   - xdg-foreign: a dialog of another process, such as the file chooser
 //     the desktop portal opens, gets its parent; it then floats like any
@@ -22,6 +24,8 @@ import "unsafe"
 // theme and size.
 func (s *Server) initProtocols() {
 	C.wlr_viewporter_create(s.display)
+	// The scene tells each surface the scale of the outputs it is on.
+	C.wlr_fractional_scale_manager_v1_create(s.display, 1)
 	C.wlr_single_pixel_buffer_manager_v1_create(s.display)
 	reg := C.wlr_xdg_foreign_registry_create(s.display)
 	C.wlr_xdg_foreign_v1_create(s.display, reg)

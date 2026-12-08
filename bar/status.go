@@ -86,16 +86,17 @@ func RenderStatus(width int, wss []Workspace, blocks []Block, f *Font, st Status
 		case ws.Urgent:
 			c = st.Urgent
 		}
-		w := TextWidth(ws.Name, f) + 2*buttonPadding + 2 // 2: the border
+		w := buttonWidth(ws.Name, f)
 		r := image.Rect(x, 0, x+w, h).Intersect(img.Bounds())
 		if r.Empty() {
 			break
 		}
 		draw.Draw(img, r, image.NewUniform(c.Border), image.Point{}, draw.Src)
-		draw.Draw(img, r.Inset(1), image.NewUniform(c.Background), image.Point{}, draw.Src)
-		dst := img.SubImage(r.Inset(1)).(*image.RGBA)
-		drawText(dst, x+1+buttonPadding, padding+f.metrics().Ascent.Ceil(), ws.Name, f, c.Text)
-		x += w + 1 // 1: a gap between buttons
+		border := f.px(1)
+		draw.Draw(img, r.Inset(border), image.NewUniform(c.Background), image.Point{}, draw.Src)
+		dst := img.SubImage(r.Inset(border)).(*image.RGBA)
+		drawText(dst, x+border+f.px(buttonPadding), f.px(padding)+f.metrics().Ascent.Ceil(), ws.Name, f, c.Text)
+		x += w + f.px(1) // a gap between buttons
 	}
 	return img
 }
@@ -106,18 +107,18 @@ func RenderStatus(width int, wss []Workspace, blocks []Block, f *Font, st Status
 // separator, as nothing follows it.
 func drawBlocks(img *image.RGBA, blocks []Block, f *Font, st StatusStyle) {
 	h := img.Bounds().Dy()
-	baseline := padding + f.metrics().Ascent.Ceil()
-	x := img.Bounds().Dx() - edgePadding
+	baseline := f.px(padding) + f.metrics().Ascent.Ceil()
+	x := img.Bounds().Dx() - f.px(edgePadding)
 	for i := len(blocks) - 1; i >= 0 && x > 0; i-- {
 		b := blocks[i]
 		if b.FullText == "" {
 			continue // i3bar skips empty blocks, separator included
 		}
 		if i != len(blocks)-1 {
-			sw := b.SeparatorWidth
+			sw := f.px(b.SeparatorWidth)
 			if b.Separator && sw > 0 {
 				lx := x - sw + sw/2
-				draw.Draw(img, image.Rect(lx, padding, lx+1, h-padding),
+				draw.Draw(img, image.Rect(lx, f.px(padding), lx+f.px(1), h-f.px(padding)),
 					image.NewUniform(st.Separator), image.Point{}, draw.Src)
 			}
 			x -= sw
@@ -154,11 +155,17 @@ func TextWidth(s string, f *Font) int {
 func WorkspaceAt(x int, wss []Workspace, f *Font) int {
 	x0 := 0
 	for i, ws := range wss {
-		w := TextWidth(ws.Name, f) + 2*buttonPadding + 2
+		w := buttonWidth(ws.Name, f)
 		if x >= x0 && x < x0+w {
 			return i
 		}
-		x0 += w + 1
+		x0 += w + f.px(1)
 	}
 	return -1
+}
+
+// buttonWidth is the width of a workspace button: the name, padding on
+// both sides, and a border on both sides.
+func buttonWidth(name string, f *Font) int {
+	return TextWidth(name, f) + 2*f.px(buttonPadding) + 2*f.px(1)
 }

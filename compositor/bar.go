@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"image"
 	"log"
+	"math"
 	"runtime/cgo"
 	"strconv"
 
@@ -30,6 +31,8 @@ type bars struct {
 	top, bottom *C.struct_wlr_scene_buffer
 	font        *bar.Font
 	height      int // of each bar; 0 when the font could not be loaded
+
+	scale float64 // output scale the font and height are for
 
 	mode barMode // of the bottom bar
 	peek bool    // mod is held: a hidden bottom bar is shown
@@ -87,9 +90,38 @@ func newBars(s *Server) *bars {
 		return b
 	}
 	b.font = f
+	b.scale = 1
 	b.height = bar.Height(f)
 	return b
 }
+
+// setScale prepares the bars for an output scale. They are drawn at the
+// output's pixel density, with a font sized for it, and shown at their
+// logical size, so they stay sharp at 1.25 or 2. height is the logical
+// height.
+func (b *bars) setScale(scale float64) {
+	if b.font == nil || scale <= 0 || scale == b.scale {
+		return
+	}
+	f, err := bar.LoadFont(barFonts, barSizePt, barDPI*scale)
+	if err != nil {
+		log.Printf("ntw: bar font at scale %g: %v", scale, err)
+		return
+	}
+	b.font = f
+	b.scale = scale
+	b.height = int(math.Ceil(float64(bar.Height(f)) / scale))
+}
+
+// syncBarScale follows the primary output's scale.
+func (s *Server) syncBarScale() {
+	if s.bar != nil && s.primary != nil && s.primary.wlr != nil {
+		s.bar.setScale(float64(s.primary.wlr.scale))
+	}
+}
+
+// px converts a logical length to pixels of the bars' images.
+func (b *bars) px(n int) int { return int(math.Round(float64(n) * b.scale)) }
 
 // updateBar redraws both bars. Call it whenever a tab is added, removed,
 // selected or renamed, the workspace changes, or the primary output
@@ -105,6 +137,7 @@ func (s *Server) updateBar() {
 		C.wlr_scene_node_set_enabled(&b.bottom.node, false)
 		return
 	}
+	s.syncBarScale()
 	// The bars sit inside the area layer surfaces leave free.
 	x, y, w, h := s.primary.usableBox()
 
@@ -122,7 +155,7 @@ func (s *Server) updateBar() {
 	if len(tabs) == 0 {
 		C.wlr_scene_node_set_enabled(&b.top.node, false)
 	} else {
-		showImage(b.top, bar.Render(w, tabs, b.font, bar.DefaultStyle), x, y)
+		showImage(b.top, bar.Render(b.px(w), tabs, b.font, bar.DefaultStyle), x, y, w, b.height)
 	}
 
 	wss, _ := s.barWorkspaces()
@@ -130,8 +163,8 @@ func (s *Server) updateBar() {
 		C.wlr_scene_node_set_enabled(&b.bottom.node, false)
 		return
 	}
-	showImage(b.bottom, bar.RenderStatus(w, wss, s.statusBlocks, b.font, bar.DefaultStatusStyle),
-		x, y+h-b.height)
+	showImage(b.bottom, bar.RenderStatus(b.px(w), wss, s.statusBlocks, b.font, bar.DefaultStatusStyle),
+		x, y+h-b.height, w, b.height)
 }
 
 // setBarMode applies "bar mode NAME". Windows are resized when the bottom
@@ -208,13 +241,14 @@ func (s *Server) barTargetAt(lx, ly int) (barTarget, bool) {
 	}
 	switch {
 	case ly >= y && ly < y+b.height && len(s.ws.current().items) > 0:
-		if i := bar.TabAt(w, len(s.ws.current().items), lx-x); i >= 0 {
+		// The bars are laid out in image pixels.
+		if i := bar.TabAt(b.px(w), len(s.ws.current().items), b.px(lx-x)); i >= 0 {
 			return barTarget{tab: i + 1}, true
 		}
 		return barTarget{}, true
 	case b.bottomShown() && ly >= y+h-b.height && ly < y+h:
 		wss, ns := s.barWorkspaces()
-		if i := bar.WorkspaceAt(lx-x, wss, b.font); i >= 0 {
+		if i := bar.WorkspaceAt(b.px(lx-x), wss, b.font); i >= 0 {
 			return barTarget{workspace: ns[i]}, true
 		}
 		return barTarget{}, true
@@ -291,7 +325,10 @@ func workspaceLabel(n int, name string) string {
 }
 
 // showImage puts img on node at (x, y) in the layout.
-func showImage(node *C.struct_wlr_scene_buffer, img *image.RGBA, x, y int) {
+// showImage puts img on node with its top-left corner at (x, y) in the
+// layout, shown w×h logical pixels large (the image may have more pixels
+// on a scaled output).
+func showImage(node *C.struct_wlr_scene_buffer, img *image.RGBA, x, y, w, h int) {
 	// The buffer owns a C copy of the pixels; the scene takes its own
 	// reference, so drop ours right away.
 	size := img.Bounds().Size()
@@ -302,6 +339,7 @@ func showImage(node *C.struct_wlr_scene_buffer, img *image.RGBA, x, y int) {
 	}
 	C.wlr_scene_buffer_set_buffer(node, buf)
 	C.wlr_buffer_drop(buf)
+	C.wlr_scene_buffer_set_dest_size(node, C.int(w), C.int(h))
 
 	C.wlr_scene_node_set_position(&node.node, C.int(x), C.int(y))
 	C.wlr_scene_node_set_enabled(&node.node, true)
@@ -314,6 +352,7 @@ func (s *Server) barHeights() (top, bottom int) {
 	if s.bar == nil {
 		return 0, 0
 	}
+	s.syncBarScale()
 	if s.bar.mode == barDock {
 		bottom = s.bar.height
 	}

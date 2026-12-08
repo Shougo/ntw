@@ -1,6 +1,10 @@
 package compositor
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/Shougo/ntw/bar"
+)
 
 func TestBarModeNext(t *testing.T) {
 	for _, c := range []struct {
@@ -62,4 +66,26 @@ func TestBarModeCommandErrors(t *testing.T) {
 			t.Errorf("%q succeeded", args)
 		}
 	}
+}
+
+func TestBarsSetScale(t *testing.T) {
+	f, err := bar.LoadFont(barFonts, barSizePt, barDPI)
+	if err != nil {
+		t.Skip("no font:", err)
+	}
+	b := &bars{font: f, scale: 1, height: bar.Height(f)}
+	h1 := b.height
+	b.setScale(2)
+	// Drawn with twice the pixels, the bar keeps about its logical height.
+	if b.height < h1-1 || b.height > h1+1 {
+		t.Errorf("height at scale 2 = %d, at 1 = %d", b.height, h1)
+	}
+	if got := bar.Height(b.font); got < 2*h1-2 {
+		t.Errorf("image height at scale 2 = %d, want about %d", got, 2*h1)
+	}
+	if b.px(100) != 200 {
+		t.Errorf("px(100) = %d", b.px(100))
+	}
+	// No font: nothing to scale.
+	(&bars{}).setScale(2)
 }

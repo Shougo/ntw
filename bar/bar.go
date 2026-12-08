@@ -55,7 +55,7 @@ type Tab struct {
 // Height returns the bar height in pixels for f.
 func Height(f *Font) int {
 	m := f.metrics()
-	return (m.Ascent + m.Descent).Ceil() + 2*padding
+	return (m.Ascent + m.Descent).Ceil() + 2*f.px(padding)
 }
 
 // Render draws tabs side by side, each with an equal share of width, as
@@ -84,7 +84,7 @@ func Render(width int, tabs []Tab, f *Font, st Style) *image.RGBA {
 		draw.Draw(img, r, image.NewUniform(c.Background), image.Point{}, draw.Src)
 		// Drawing into a sub-image clips the text to the tab.
 		dst := img.SubImage(r.Inset(1)).(*image.RGBA)
-		drawText(dst, x0+padding, padding+f.metrics().Ascent.Ceil(), t.Title, f, c.Text)
+		drawText(dst, x0+f.px(padding), f.px(padding)+f.metrics().Ascent.Ceil(), t.Title, f, c.Text)
 	}
 	return img
 }
