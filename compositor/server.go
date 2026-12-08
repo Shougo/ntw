@@ -70,10 +70,12 @@ type Server struct {
 	locked        bool
 	lockAbandoned bool
 
-	ime         *imeRelay
-	idle        *idle
-	constraints *pointerConstraints
-	shortcuts   *shortcutsInhibit
+	ime *imeRelay
+	// shuttingDown is set by Destroy: nothing is laid out any more.
+	shuttingDown bool
+	idle         *idle
+	constraints  *pointerConstraints
+	shortcuts    *shortcutsInhibit
 
 	// outputScales are the scales "output NAME scale" set, by output
 	// name or "*", applied again to outputs plugged in later.
@@ -369,6 +371,10 @@ func (s *Server) ListenIPC() error {
 
 // Destroy shuts everything down in the reverse order of creation.
 func (s *Server) Destroy() {
+	// From here on, objects are freed in an order that suits wlroots,
+	// not ntw's bookkeeping: the scene goes before the outputs, whose
+	// destroy handlers then must not lay anything out.
+	s.shuttingDown = true
 	if s.ipc != nil {
 		C.wl_event_source_remove(s.ipcSource)
 		s.ipcHandle.Delete()
@@ -559,6 +565,11 @@ func (o *output) handleDestroy() {
 		o.bg = nil
 	}
 	delete(s.outputs, o.wlr)
+	if s.shuttingDown {
+		// The scene is gone already; choosing another output for the
+		// tabs would lay out freed nodes.
+		return
+	}
 	s.unpin(o)
 	if s.primary == o {
 		s.primary = nil
@@ -596,6 +607,9 @@ func (s *Server) boxFor(v View) (x, y, w, h int, ok bool) {
 // arrange gives every view its area and shows only the current one.
 // Floating views keep their size and are centered between the bars.
 func (s *Server) arrange() {
+	if s.shuttingDown {
+		return
+	}
 	// Views on other workspaces get their size too, so switching
 	// workspaces shows them at the right size at once.
 	s.ws.all(func(v View) {
@@ -632,6 +646,9 @@ func (s *Server) currentFullscreen() bool {
 // showCurrent shows the current view of the current workspace, hides every
 // other view and moves the keyboard focus to the current view.
 func (s *Server) showCurrent() {
+	if s.shuttingDown {
+		return
+	}
 	cur, _ := s.ws.current().current()
 	floats := s.ws.currentFloats()
 	s.ws.all(func(v View) { v.SetVisible(v == cur || slices.Contains(floats, v)) })
