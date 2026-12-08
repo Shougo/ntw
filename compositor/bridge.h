@@ -18,6 +18,11 @@ void ntw_listener_remove(struct ntw_listener *nl);
 struct wl_event_source *ntw_event_loop_add_fd(struct wl_event_loop *loop,
 	int fd, uintptr_t handle);
 
+// Add a timer to loop; when it fires, call the Go func() behind handle.
+// Arm it with wl_event_source_timer_update.
+struct wl_event_source *ntw_event_loop_add_timer(struct wl_event_loop *loop,
+	uintptr_t handle);
+
 // Helpers for tests: wlroots owns real signals, so these are only used to
 // emit signals from Go test code.
 struct wl_signal *ntw_signal_new(void);

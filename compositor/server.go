@@ -57,6 +57,12 @@ type Server struct {
 	lockTree  *C.struct_wlr_scene_tree // the screen lock, above everything
 	dragIcon  *C.struct_wlr_scene_tree // nil when no drag shows an icon
 
+	// The bar target the pointer rests on during drag and drop, and the
+	// timer that switches to it (dragHover).
+	hoverTarget barTarget
+	hoverTimer  *C.struct_wl_event_source
+	hoverHandle cgo.Handle
+
 	// lock is the locker holding the session lock. locked stays set
 	// after it dies without unlocking (lockAbandoned), until a new
 	// locker unlocks.
@@ -246,6 +252,7 @@ func NewServer() (*Server, error) {
 	s.initSessionLock()
 	s.initProtocols()
 	s.initDragAndDrop()
+	s.initDragHover()
 
 	seatName := C.CString("seat0")
 	s.seat = C.wlr_seat_create(s.display, seatName)
@@ -365,6 +372,7 @@ func (s *Server) Destroy() {
 	s.newLock.remove()
 	s.reqCursorShape.remove()
 	s.reqStartDrag.remove()
+	s.destroyDragHover()
 	s.startDrag.remove()
 	if s.lock != nil {
 		s.lock.finish()

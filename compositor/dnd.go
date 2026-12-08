@@ -24,6 +24,8 @@ func (s *Server) initDragAndDrop() {
 	})
 	s.startDrag = listen(&s.seat.events.start_drag, func(data unsafe.Pointer) {
 		drag := (*C.struct_wlr_drag)(data)
+		// A drag that ended without moving afterwards left its target.
+		s.hoverTarget = barTarget{}
 		if drag.icon == nil {
 			return
 		}

@@ -22,6 +22,16 @@ static int ntw_fd_ready(int fd, uint32_t mask, void *data) {
 	return 0;
 }
 
+static int ntw_timer_fired(void *data) {
+	ntwFdReady((uintptr_t)data);
+	return 0;
+}
+
+struct wl_event_source *ntw_event_loop_add_timer(struct wl_event_loop *loop,
+		uintptr_t handle) {
+	return wl_event_loop_add_timer(loop, ntw_timer_fired, (void *)handle);
+}
+
 struct wl_event_source *ntw_event_loop_add_fd(struct wl_event_loop *loop,
 		int fd, uintptr_t handle) {
 	return wl_event_loop_add_fd(loop, fd, WL_EVENT_READABLE, ntw_fd_ready,

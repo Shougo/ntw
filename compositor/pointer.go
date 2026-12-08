@@ -243,6 +243,7 @@ func (c *cursor) pointerMoved(timeMsec C.uint32_t) {
 		return
 	}
 	c.s.moveDragIcon()
+	c.s.dragHover(int(c.wlr.x), int(c.wlr.y))
 	// Over a floating window's border: show where it would resize. Not
 	// during drag and drop, which needs the surface under the pointer.
 	if _, edges := c.s.floatAt(int(c.wlr.x), int(c.wlr.y)); edges != 0 && !c.s.dragging() {

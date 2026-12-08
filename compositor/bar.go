@@ -1,6 +1,7 @@
 package compositor
 
 // #include "wlr.h"
+// #include "bridge.h"
 // #include "pixbuf.h"
 import "C"
 
@@ -8,6 +9,7 @@ import (
 	"fmt"
 	"image"
 	"log"
+	"runtime/cgo"
 	"strconv"
 
 	"github.com/Shougo/ntw/bar"
@@ -175,28 +177,102 @@ func (s *Server) barWorkspaces() ([]bar.Workspace, []int) {
 // workspace button switches to its workspace, as in sway and swaybar. It
 // reports whether the press was on a bar.
 func (s *Server) barClick(lx, ly int) bool {
+	t, onBar := s.barTargetAt(lx, ly)
+	s.activateBarTarget(t)
+	return onBar
+}
+
+// barTarget is what is under the pointer on a bar: a tab (by index) or a
+// workspace (by number). The zero value is nothing.
+type barTarget struct {
+	tab       int // 1-based index of the tab; 0 for none
+	workspace int // workspace number; 0 for none
+}
+
+// barTargetAt returns the tab or workspace button at (lx, ly), and
+// whether (lx, ly) is on a bar at all.
+func (s *Server) barTargetAt(lx, ly int) (barTarget, bool) {
 	b := s.bar
 	if b == nil || b.font == nil || s.primary == nil || s.locked || s.currentFullscreen() {
-		return false
+		return barTarget{}, false
 	}
 	x, y, w, h := s.primary.usableBox()
 	if lx < x || lx >= x+w {
-		return false
+		return barTarget{}, false
 	}
 	switch {
 	case ly >= y && ly < y+b.height:
 		if i := bar.TabAt(w, len(s.ws.current().items), lx-x); i >= 0 {
-			s.selectTab(i)
+			return barTarget{tab: i + 1}, true
 		}
-		return true
+		return barTarget{}, true
 	case b.bottomShown() && ly >= y+h-b.height && ly < y+h:
 		wss, ns := s.barWorkspaces()
 		if i := bar.WorkspaceAt(lx-x, wss, b.font); i >= 0 {
-			s.switchWorkspace(ns[i])
+			return barTarget{workspace: ns[i]}, true
 		}
-		return true
+		return barTarget{}, true
 	}
-	return false
+	return barTarget{}, false
+}
+
+func (s *Server) activateBarTarget(t barTarget) {
+	switch {
+	case t.tab > 0:
+		s.selectTab(t.tab - 1)
+	case t.workspace > 0:
+		s.switchWorkspace(t.workspace)
+	}
+}
+
+// dragHoverDelay is how long the pointer must rest on a tab or workspace
+// button during drag and drop before it switches there, so that a drag
+// can reach a window on another tab or workspace.
+const dragHoverDelay = 500 // milliseconds
+
+// dragHover follows the pointer during drag and drop: resting on a tab or
+// a workspace button for dragHoverDelay switches to it. Moving to another
+// target starts the wait again; leaving the bars cancels it.
+func (s *Server) dragHover(lx, ly int) {
+	if s.hoverTimer == nil {
+		return
+	}
+	t := barTarget{}
+	if s.dragging() {
+		t, _ = s.barTargetAt(lx, ly)
+	}
+	if t == s.hoverTarget {
+		return
+	}
+	s.hoverTarget = t
+	ms := 0 // disarm
+	if t != (barTarget{}) {
+		ms = dragHoverDelay
+	}
+	C.wl_event_source_timer_update(s.hoverTimer, C.int(ms))
+}
+
+// initDragHover creates the timer dragHover arms.
+func (s *Server) initDragHover() {
+	s.hoverHandle = cgo.NewHandle(func() {
+		if s.dragging() {
+			s.activateBarTarget(s.hoverTarget)
+			// The window under the pointer changed; let the drag know.
+			if s.cursor != nil {
+				s.cursor.pointerMoved(nowMsec())
+			}
+		}
+	})
+	s.hoverTimer = C.ntw_event_loop_add_timer(C.wl_display_get_event_loop(s.display),
+		C.uintptr_t(s.hoverHandle))
+}
+
+func (s *Server) destroyDragHover() {
+	if s.hoverTimer != nil {
+		C.wl_event_source_remove(s.hoverTimer)
+		s.hoverTimer = nil
+		s.hoverHandle.Delete()
+	}
 }
 
 // workspaceLabel is the text of workspace n's button: its number, or
