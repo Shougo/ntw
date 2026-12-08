@@ -146,6 +146,9 @@ func (c *cursor) setImage(name string) {
 // reports whether a grab started.
 func (c *cursor) startGrab(button uint32) bool {
 	s := c.s
+	if s.dragging() {
+		return false
+	}
 	lx, ly := int(c.wlr.x), int(c.wlr.y)
 	v, edges := s.floatAt(lx, ly)
 	if v == nil {
@@ -239,8 +242,10 @@ func (c *cursor) pointerMoved(timeMsec C.uint32_t) {
 		c.dragged()
 		return
 	}
-	// Over a floating window's border: show where it would resize.
-	if _, edges := c.s.floatAt(int(c.wlr.x), int(c.wlr.y)); edges != 0 {
+	c.s.moveDragIcon()
+	// Over a floating window's border: show where it would resize. Not
+	// during drag and drop, which needs the surface under the pointer.
+	if _, edges := c.s.floatAt(int(c.wlr.x), int(c.wlr.y)); edges != 0 && !c.s.dragging() {
 		c.setImage(resizeCursor(edges))
 		C.wlr_seat_pointer_clear_focus(c.s.seat)
 		return

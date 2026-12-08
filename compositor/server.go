@@ -53,7 +53,9 @@ type Server struct {
 	floatTree *C.struct_wlr_scene_tree
 	barTree   *C.struct_wlr_scene_tree
 	imeTree   *C.struct_wlr_scene_tree // the input method's candidate window
+	dragTree  *C.struct_wlr_scene_tree // the drag and drop icon
 	lockTree  *C.struct_wlr_scene_tree // the screen lock, above everything
+	dragIcon  *C.struct_wlr_scene_tree // nil when no drag shows an icon
 
 	// lock is the locker holding the session lock. locked stays set
 	// after it dies without unlocking (lockAbandoned), until a new
@@ -112,6 +114,8 @@ type Server struct {
 	ringBell           *listener
 	newLock            *listener
 	reqCursorShape     *listener
+	reqStartDrag       *listener
+	startDrag          *listener
 	newVirtualKeyboard *listener
 	newVirtualPointer  *listener
 
@@ -216,6 +220,7 @@ func NewServer() (*Server, error) {
 	s.layers[C.ZWLR_LAYER_SHELL_V1_LAYER_TOP] = newTree()
 	s.layers[C.ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY] = newTree()
 	s.imeTree = newTree()
+	s.dragTree = newTree()
 	s.lockTree = newTree()
 	C.wlr_scene_node_set_enabled(&s.lockTree.node, false)
 	s.bar = newBars(s)
@@ -240,6 +245,7 @@ func NewServer() (*Server, error) {
 	s.initBell()
 	s.initSessionLock()
 	s.initProtocols()
+	s.initDragAndDrop()
 
 	seatName := C.CString("seat0")
 	s.seat = C.wlr_seat_create(s.display, seatName)
@@ -358,6 +364,8 @@ func (s *Server) Destroy() {
 	s.ringBell.remove()
 	s.newLock.remove()
 	s.reqCursorShape.remove()
+	s.reqStartDrag.remove()
+	s.startDrag.remove()
 	if s.lock != nil {
 		s.lock.finish()
 	}

@@ -135,7 +135,7 @@ func (lsf *lockSurface) place(o *output) {
 func (s *Server) setLocked(on bool) {
 	s.locked = on
 	s.lockAbandoned = false
-	for _, t := range []*C.struct_wlr_scene_tree{s.viewTree, s.floatTree, s.barTree, s.imeTree,
+	for _, t := range []*C.struct_wlr_scene_tree{s.viewTree, s.floatTree, s.barTree, s.imeTree, s.dragTree,
 		s.layers[0], s.layers[1], s.layers[2], s.layers[3]} {
 		if t != nil {
 			C.wlr_scene_node_set_enabled(&t.node, C.bool(!on))
