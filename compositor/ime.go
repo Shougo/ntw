@@ -265,7 +265,10 @@ func (r *imeRelay) handleIMCommit() {
 
 func (r *imeRelay) handleGrab(g *C.struct_wlr_input_method_keyboard_grab_v2) {
 	debugf("input method grabbed the keyboard")
-	if kb := C.wlr_seat_get_keyboard(r.s.seat); kb != nil {
+	// The grab needs a keyboard with a keymap. Not the seat's keyboard as
+	// such: fcitx5 makes its own virtual keyboard, without a keymap, just
+	// before it grabs, and that one must never feed its own grab.
+	if kb := r.s.usableKeyboard(C.wl_resource_get_client(g.resource)); kb != nil {
 		C.wlr_input_method_keyboard_grab_v2_set_keyboard(g, kb)
 	}
 	r.grabDestroy.remove()

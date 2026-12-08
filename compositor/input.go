@@ -12,6 +12,7 @@ type keyboard struct {
 	s                       *Server
 	kb                      *C.struct_wlr_keyboard
 	modifiers, key, destroy *listener
+	keymap                  *listener
 	// virtual: made by a client through virtual-keyboard (wtype, an IME,
 	// a remote desktop). It brings its own keymap, which ntw keeps.
 	// virtualClient is that client.
@@ -29,22 +30,59 @@ func (s *Server) handleNewInput(dev *C.struct_wlr_input_device) {
 		s.addPointer(dev)
 	}
 
-	// Always advertise a pointer, as tinywl does: clients cope with a
-	// pointer that never moves, and a mouse plugged in later then works
-	// without a capability change.
+	if dev._type == C.WLR_INPUT_DEVICE_KEYBOARD {
+		s.keyboardsChanged()
+	} else {
+		s.updateCapabilities()
+	}
+}
+
+// updateCapabilities tells clients which devices the seat has. A pointer
+// is always advertised, as tinywl does: clients cope with a pointer that
+// never moves, and a mouse plugged in later then works without a
+// capability change. A keyboard is advertised only while there is one
+// with a keymap: a client told it has a keyboard but sent no keymap may
+// crash (fuzzel did).
+func (s *Server) updateCapabilities() {
 	var caps C.uint32_t = C.WL_SEAT_CAPABILITY_POINTER
-	if len(s.keyboards) > 0 {
+	if s.usableKeyboard(nil) != nil {
 		caps |= C.WL_SEAT_CAPABILITY_KEYBOARD
 	}
 	debugf("seat capabilities: %#x", caps)
 	C.wlr_seat_set_capabilities(s.seat, caps)
+}
 
+// usableKeyboard returns a keyboard with a keymap, preferring a real one
+// to a virtual one, and never one made by the client skip (an input
+// method's own virtual keyboard). nil when there is none.
+func (s *Server) usableKeyboard(skip *C.struct_wl_client) *C.struct_wlr_keyboard {
+	var virtual *C.struct_wlr_keyboard
+	for kb, k := range s.keyboards {
+		if kb.keymap == nil || (skip != nil && k.virtualClient == skip) {
+			continue
+		}
+		if !k.virtual {
+			return kb
+		}
+		virtual = kb
+	}
+	return virtual
+}
+
+// keyboardsChanged follows a keyboard being added or removed: the seat
+// needs a keyboard with a keymap, so that clients entered get one, and
+// the capabilities must say whether there is any.
+func (s *Server) keyboardsChanged() {
+	if cur := C.wlr_seat_get_keyboard(s.seat); cur == nil || cur.keymap == nil {
+		if kb := s.usableKeyboard(nil); kb != nil {
+			C.wlr_seat_set_keyboard(s.seat, kb)
+		}
+	}
+	s.updateCapabilities()
 	// A keyboard can appear after a window got the focus (the nested
 	// backend creates its keyboard late). Enter the focused surface again
-	// so the client learns the keyboard focus with the new keyboard.
-	if dev._type == C.WLR_INPUT_DEVICE_KEYBOARD {
-		s.refocusKeyboard()
-	}
+	// so the client learns the keyboard focus with the keymap.
+	s.refocusKeyboard()
 }
 
 func (s *Server) addKeyboard(dev *C.struct_wlr_input_device) {
@@ -75,12 +113,25 @@ func (s *Server) addKeyboard(dev *C.struct_wlr_input_device) {
 	k.destroy = listen(&dev.events.destroy, func(unsafe.Pointer) {
 		k.modifiers.remove()
 		k.key.remove()
+		k.keymap.remove()
 		k.destroy.remove()
 		delete(s.keyboards, k.kb)
+		// wlroots drops a destroyed keyboard from the seat; pick another.
+		if C.wlr_seat_get_keyboard(s.seat) == k.kb {
+			C.wlr_seat_set_keyboard(s.seat, nil)
+		}
+		s.keyboardsChanged()
 	})
+	// A virtual keyboard gets its keymap from its client after it is
+	// created; only then can it serve the seat.
+	k.keymap = listen(&kb.events.keymap, func(unsafe.Pointer) { s.keyboardsChanged() })
 	s.keyboards[kb] = k
 
-	C.wlr_seat_set_keyboard(s.seat, kb)
+	// The newest keyboard serves the seat, as long as it has a keymap: a
+	// virtual keyboard has none yet when it is created.
+	if kb.keymap != nil {
+		C.wlr_seat_set_keyboard(s.seat, kb)
+	}
 }
 
 func (k *keyboard) handleKey(ev *C.struct_wlr_keyboard_key_event) {
