@@ -85,8 +85,10 @@ func (s *Server) addKeyboard(dev *C.struct_wlr_input_device) {
 
 func (k *keyboard) handleKey(ev *C.struct_wlr_keyboard_key_event) {
 	s := k.s
+	// While locked only the VT switch runs; every other key goes to the
+	// locker.
 	if ev.state == C.WL_KEYBOARD_KEY_STATE_PRESSED &&
-		(k.switchVT(ev.keycode) || k.runBinding(ev.keycode)) {
+		(k.switchVT(ev.keycode) || (!s.locked && k.runBinding(ev.keycode))) {
 		return
 	}
 	// Bindings come first; other keys go to the input method while it

@@ -194,6 +194,15 @@ func (c *cursor) endGrab() {
 	c.pointerMoved(nowMsec())
 }
 
+// cancelAll ends any grab, as locking the screen does.
+func (c *cursor) cancelAll() {
+	if c.mode == grabResize {
+		c.grabView.EndResize()
+	}
+	c.mode = grabNone
+	c.grabView = nil
+}
+
 // cancelGrab ends a grab on v, which is going away.
 func (c *cursor) cancelGrab(v View) {
 	if c.mode != grabNone && c.grabView == v {

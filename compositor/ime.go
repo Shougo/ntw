@@ -283,7 +283,7 @@ func (r *imeRelay) handleGrab(g *C.struct_wlr_input_method_keyboard_grab_v2) {
 // The input method's own virtual keyboard is never sent back to it: those
 // are the keys it chose not to use.
 func (r *imeRelay) grabFor(k *keyboard) *C.struct_wlr_input_method_keyboard_grab_v2 {
-	if r == nil || r.im == nil || r.im.keyboard_grab == nil {
+	if r == nil || r.im == nil || r.im.keyboard_grab == nil || r.s.locked {
 		return nil
 	}
 	g := r.im.keyboard_grab

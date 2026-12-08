@@ -52,7 +52,15 @@ type Server struct {
 	viewTree  *C.struct_wlr_scene_tree
 	floatTree *C.struct_wlr_scene_tree
 	barTree   *C.struct_wlr_scene_tree
-	imeTree   *C.struct_wlr_scene_tree // the input method's candidate window, on top
+	imeTree   *C.struct_wlr_scene_tree // the input method's candidate window
+	lockTree  *C.struct_wlr_scene_tree // the screen lock, above everything
+
+	// lock is the locker holding the session lock. locked stays set
+	// after it dies without unlocking (lockAbandoned), until a new
+	// locker unlocks.
+	lock          *sessionLock
+	locked        bool
+	lockAbandoned bool
 
 	ime *imeRelay
 
@@ -102,6 +110,7 @@ type Server struct {
 	reqActivate   *listener
 
 	ringBell           *listener
+	newLock            *listener
 	newVirtualKeyboard *listener
 	newVirtualPointer  *listener
 
@@ -118,6 +127,8 @@ type output struct {
 	dtor  *listener
 
 	layers []*layerSurface
+	// lockBg covers the output while the session is locked.
+	lockBg *C.struct_wlr_scene_rect
 	// usable is the area layer surfaces with an exclusive zone (a panel)
 	// leave free; zero until the layers are first arranged.
 	usable box
@@ -204,6 +215,8 @@ func NewServer() (*Server, error) {
 	s.layers[C.ZWLR_LAYER_SHELL_V1_LAYER_TOP] = newTree()
 	s.layers[C.ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY] = newTree()
 	s.imeTree = newTree()
+	s.lockTree = newTree()
+	C.wlr_scene_node_set_enabled(&s.lockTree.node, false)
 	s.bar = newBars(s)
 
 	s.newOutput = listen(&s.backend.events.new_output, func(data unsafe.Pointer) {
@@ -224,6 +237,7 @@ func NewServer() (*Server, error) {
 	s.initCapture()
 	s.initIME()
 	s.initBell()
+	s.initSessionLock()
 
 	seatName := C.CString("seat0")
 	s.seat = C.wlr_seat_create(s.display, seatName)
@@ -340,6 +354,10 @@ func (s *Server) Destroy() {
 	s.newVirtualPointer.remove()
 	s.ime.destroy()
 	s.ringBell.remove()
+	s.newLock.remove()
+	if s.lock != nil {
+		s.lock.finish()
+	}
 	s.cursor.destroy()
 	// Output destroy handlers run later (from wlr_backend_destroy) and
 	// call arrange; it must not touch the destroyed cursor.
@@ -355,6 +373,7 @@ func (s *Server) destroyPartial() {
 		// run later (from wlr_backend_destroy) do not free them again.
 		for _, o := range s.outputs {
 			o.bg = nil
+			o.lockBg = nil
 		}
 		s.bar = nil // its node is freed with the scene
 		C.wlr_scene_node_destroy(&s.scene.tree.node)
@@ -405,6 +424,7 @@ func (s *Server) handleNewOutput(wlrOutput *C.struct_wlr_output) {
 		C.wlr_output_commit_state(o.wlr, ev.state)
 		o.resizeBackground()
 		s.arrangeLayers(o)
+		s.relayoutLock(o)
 		if o == s.primary {
 			s.arrange()
 		}
@@ -421,6 +441,9 @@ func (s *Server) handleNewOutput(wlrOutput *C.struct_wlr_output) {
 	C.wlr_scene_node_lower_to_bottom(&o.bg.node)
 	o.resizeBackground()
 	s.arrangeLayers(o)
+	o.lockBg = C.wlr_scene_rect_create(s.lockTree, 0, 0, &lockColor[0])
+	C.wlr_scene_node_lower_to_bottom(&o.lockBg.node)
+	s.paintLock()
 
 	if s.primary == nil {
 		s.primary = o
@@ -474,6 +497,10 @@ func (o *output) handleDestroy() {
 	o.state.remove()
 	o.dtor.remove()
 	o.destroyLayers()
+	if o.lockBg != nil {
+		C.wlr_scene_node_destroy(&o.lockBg.node)
+		o.lockBg = nil
+	}
 	if o.bg != nil {
 		C.wlr_scene_node_destroy(&o.bg.node)
 		o.bg = nil
@@ -569,7 +596,7 @@ func (s *Server) showCurrent() {
 	// A fullscreen window covers the top layer (panels), as in sway;
 	// overlay surfaces such as notifications stay above it.
 	if t := s.layers[C.ZWLR_LAYER_SHELL_V1_LAYER_TOP]; t != nil {
-		C.wlr_scene_node_set_enabled(&t.node, C.bool(!s.currentFullscreen()))
+		C.wlr_scene_node_set_enabled(&t.node, C.bool(!s.currentFullscreen() && !s.locked))
 	}
 	// The surface under the pointer changed even though the pointer did
 	// not move.
@@ -610,6 +637,12 @@ func (s *Server) focus(v View) {
 func (s *Server) refocusKeyboard() {
 	var surf *C.struct_wlr_surface
 	switch {
+	case s.locked:
+		// Only the locker gets keys while locked.
+		if surf = s.lockSurfaceFocus(); surf == nil {
+			C.wlr_seat_keyboard_notify_clear_focus(s.seat)
+			return
+		}
 	case s.layerFocus != nil:
 		surf = s.layerFocus.ls.surface
 	case s.focused != nil:
@@ -642,6 +675,9 @@ func (s *Server) addView(v View, n int) {
 // grab margin included, and the edges a press there would resize (0 on
 // the window itself). The topmost view wins.
 func (s *Server) floatAt(lx, ly int) (View, uint32) {
+	if s.locked {
+		return nil, 0
+	}
 	floats := s.ws.currentFloats()
 	for i := len(floats) - 1; i >= 0; i-- {
 		v := floats[i]
