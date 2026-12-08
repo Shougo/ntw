@@ -69,8 +69,9 @@ func (s *Server) listOutputs() string {
 		if o.wlr.enabled {
 			power = "on"
 		}
-		line := fmt.Sprintf("%s %dx%d scale %g power %s", C.GoString(o.wlr.name),
-			int(o.wlr.width), int(o.wlr.height), float64(o.wlr.scale), power)
+		x, y, _, _ := o.box()
+		line := fmt.Sprintf("%s %dx%d at %d,%d scale %g power %s", C.GoString(o.wlr.name),
+			int(o.wlr.width), int(o.wlr.height), x, y, float64(o.wlr.scale), power)
 		if o.disabled {
 			line += " disabled"
 		}
@@ -141,8 +142,12 @@ func (s *Server) updatePrimary() {
 			usable = append(usable, name)
 		}
 	}
+	// While the backend is still finding the outputs at startup, the one
+	// found first is not kept just for being first: the choice then
+	// follows the names. Later, a new output does not take the tabs away
+	// from the current one unless it is the preferred one.
 	cur := ""
-	if s.primary != nil {
+	if s.primary != nil && s.started {
 		cur = C.GoString(s.primary.wlr.name)
 	}
 	p := byName[pickPrimary(usable, s.preferredPrimary, cur)]
@@ -202,6 +207,27 @@ func (s *Server) enableOutputs(c outputCommand) error {
 	}
 	s.updatePrimary()
 	return nil
+}
+
+// layoutChanged follows outputs moving in the layout: one was added,
+// removed, disabled or enabled, or changed size or scale. An output that
+// moves keeps its background, layer surfaces, usable area and lock screen
+// where it is now, and the windows are placed again. Before, an output
+// left of another one going away left the other's windows and background
+// where it used to be: off its screen, which went black.
+func (s *Server) layoutChanged() {
+	if s.shuttingDown {
+		return
+	}
+	for _, o := range s.outputs {
+		if o.disabled {
+			continue
+		}
+		o.resizeBackground()
+		s.arrangeLayers(o)
+		s.relayoutLock(o)
+	}
+	s.arrange()
 }
 
 // Tools such as wlopm turn outputs off and on through
@@ -314,12 +340,15 @@ func (o *output) usableBox() (x, y, w, h int) {
 
 // box returns the output's position in the layout and its size.
 func (o *output) box() (x, y, w, h int) {
-	if o.lo == nil { // disabled: not in the layout
+	// Read the position from the layout each time: it moves when another
+	// output is added, removed or disabled.
+	lo := C.wlr_output_layout_get(o.s.layout, o.wlr)
+	if lo == nil { // disabled: not in the layout
 		return 0, 0, 0, 0
 	}
 	var cw, ch C.int
 	C.wlr_output_effective_resolution(o.wlr, &cw, &ch)
-	return int(o.lo.x), int(o.lo.y), int(cw), int(ch)
+	return int(lo.x), int(lo.y), int(cw), int(ch)
 }
 
 func (o *output) resizeBackground() {

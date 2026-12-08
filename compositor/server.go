@@ -67,6 +67,9 @@ type Server struct {
 	lockAbandoned bool
 
 	ime *imeRelay
+	// started is set once the backend has found the outputs there at
+	// startup.
+	started bool
 	// shuttingDown is set by Destroy: nothing is laid out any more.
 	shuttingDown bool
 	idle         *idle
@@ -240,6 +243,7 @@ func NewServer() (*Server, error) {
 	C.wlr_ext_data_control_manager_v1_create(s.display, 1)
 	C.wlr_data_control_manager_v1_create(s.display)
 	s.cursor = newCursor(s)
+	s.signals.on(&s.layout.events.change, func(unsafe.Pointer) { s.layoutChanged() })
 
 	// The rest needs the seat and the cursor: the input method follows
 	// the seat's keyboard focus, drag and drop starts from the seat.
@@ -277,6 +281,10 @@ func (s *Server) Start() (string, error) {
 	if !C.wlr_backend_start(s.backend) {
 		return "", errors.New("wlr_backend_start failed")
 	}
+	// The backend has found the outputs there at startup; choose among
+	// them all, by name, then keep the choice.
+	s.started = true
+	s.updatePrimary()
 	return s.socket, nil
 }
 
