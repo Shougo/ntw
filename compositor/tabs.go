@@ -17,6 +17,15 @@ func (t *tabs[T]) current() (T, bool) {
 	return t.items[t.cur], true
 }
 
+// selectIndex makes the i-th item current. It reports whether i is valid.
+func (t *tabs[T]) selectIndex(i int) bool {
+	if i < 0 || i >= len(t.items) {
+		return false
+	}
+	t.cur = i
+	return true
+}
+
 // add inserts v right after the current item and makes it current, as sway
 // does for new windows in a tabbed container.
 func (t *tabs[T]) add(v T) {

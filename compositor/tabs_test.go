@@ -104,3 +104,18 @@ func TestTabsMoveCurrent(t *testing.T) {
 		t.Fatal("moved past the right edge")
 	}
 }
+
+func TestSelectIndex(t *testing.T) {
+	var tb tabs[string]
+	tb.add("a")
+	tb.add("b")
+	if !tb.selectIndex(0) {
+		t.Fatal("selectIndex(0) failed")
+	}
+	if v, _ := tb.current(); v != "a" {
+		t.Errorf("current = %q", v)
+	}
+	if tb.selectIndex(2) || tb.selectIndex(-1) {
+		t.Error("out of range accepted")
+	}
+}

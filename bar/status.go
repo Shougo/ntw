@@ -148,3 +148,17 @@ func TextWidth(s string, f *Font) int {
 	}
 	return w.Ceil()
 }
+
+// WorkspaceAt returns the index of the workspace button at x, laid out as
+// RenderStatus lays them out, or -1 when x is on no button.
+func WorkspaceAt(x int, wss []Workspace, f *Font) int {
+	x0 := 0
+	for i, ws := range wss {
+		w := TextWidth(ws.Name, f) + 2*buttonPadding + 2
+		if x >= x0 && x < x0+w {
+			return i
+		}
+		x0 += w + 1
+	}
+	return -1
+}

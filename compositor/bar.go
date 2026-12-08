@@ -117,11 +117,7 @@ func (s *Server) updateBar() {
 	}
 	showImage(b.top, bar.Render(w, tabs, b.font, bar.DefaultStyle), x, y)
 
-	var wss []bar.Workspace
-	for _, n := range s.ws.nonEmpty() {
-		wss = append(wss, bar.Workspace{Name: workspaceLabel(n, s.wsNames[n-1]), Focused: n == s.ws.number(),
-			Urgent: s.ws.anyOn(n, View.Urgent)})
-	}
+	wss, _ := s.barWorkspaces()
 	if !b.bottomShown() {
 		C.wlr_scene_node_set_enabled(&b.bottom.node, false)
 		return
@@ -161,6 +157,46 @@ func (s *Server) modHeld(held bool) {
 	if b.mode == barHide {
 		s.updateBar()
 	}
+}
+
+// barWorkspaces returns the buttons of the bottom bar and the workspace
+// number of each.
+func (s *Server) barWorkspaces() ([]bar.Workspace, []int) {
+	var wss []bar.Workspace
+	ns := s.ws.nonEmpty()
+	for _, n := range ns {
+		wss = append(wss, bar.Workspace{Name: workspaceLabel(n, s.wsNames[n-1]),
+			Focused: n == s.ws.number(), Urgent: s.ws.anyOn(n, View.Urgent)})
+	}
+	return wss, ns
+}
+
+// barClick handles a press at (lx, ly) on a bar: a tab is selected, a
+// workspace button switches to its workspace, as in sway and swaybar. It
+// reports whether the press was on a bar.
+func (s *Server) barClick(lx, ly int) bool {
+	b := s.bar
+	if b == nil || b.font == nil || s.primary == nil || s.locked || s.currentFullscreen() {
+		return false
+	}
+	x, y, w, h := s.primary.usableBox()
+	if lx < x || lx >= x+w {
+		return false
+	}
+	switch {
+	case ly >= y && ly < y+b.height:
+		if i := bar.TabAt(w, len(s.ws.current().items), lx-x); i >= 0 {
+			s.selectTab(i)
+		}
+		return true
+	case b.bottomShown() && ly >= y+h-b.height && ly < y+h:
+		wss, ns := s.barWorkspaces()
+		if i := bar.WorkspaceAt(lx-x, wss, b.font); i >= 0 {
+			s.switchWorkspace(ns[i])
+		}
+		return true
+	}
+	return false
 }
 
 // workspaceLabel is the text of workspace n's button: its number, or

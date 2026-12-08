@@ -762,6 +762,14 @@ func (s *Server) removeView(v View) {
 	}
 }
 
+// selectTab shows the i-th tab of the current workspace and focuses it.
+func (s *Server) selectTab(i int) {
+	if s.ws.current().selectIndex(i) {
+		s.ws.focusTab()
+		s.showCurrent()
+	}
+}
+
 func (s *Server) nextView() {
 	s.ws.focusTab()
 	s.ws.current().next()

@@ -137,3 +137,33 @@ func TestUrgentColors(t *testing.T) {
 		t.Errorf("urgent workspace = %v, want %v", got, want)
 	}
 }
+
+func TestTabAt(t *testing.T) {
+	// 10 pixels, 3 tabs: Render draws them at 0-2, 3-5, 6-9.
+	for x, want := range []int{0, 0, 0, 1, 1, 1, 2, 2, 2, 2} {
+		if got := TabAt(10, 3, x); got != want {
+			t.Errorf("TabAt(10, 3, %d) = %d, want %d", x, got, want)
+		}
+	}
+	if TabAt(10, 3, 10) != -1 || TabAt(10, 0, 1) != -1 || TabAt(10, 3, -1) != -1 {
+		t.Error("outside the bar")
+	}
+}
+
+func TestWorkspaceAt(t *testing.T) {
+	f := testFont(t)
+	wss := []Workspace{{Name: "1"}, {Name: "2:web"}}
+	w1 := TextWidth("1", f) + 2*buttonPadding + 2
+	if WorkspaceAt(0, wss, f) != 0 || WorkspaceAt(w1-1, wss, f) != 0 {
+		t.Error("first button")
+	}
+	if WorkspaceAt(w1, wss, f) != -1 { // the gap between buttons
+		t.Error("gap")
+	}
+	if WorkspaceAt(w1+1, wss, f) != 1 {
+		t.Error("second button")
+	}
+	if WorkspaceAt(1000, wss, f) != -1 {
+		t.Error("past the buttons")
+	}
+}

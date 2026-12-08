@@ -107,3 +107,17 @@ func drawText(dst *image.RGBA, x, y int, s string, f *Font, c color.Color) {
 		dot.X += adv
 	}
 }
+
+// TabAt returns the index of the tab at x in a bar width pixels wide with
+// n tabs, laid out as Render lays them out, or -1 outside the bar.
+func TabAt(width, n, x int) int {
+	if n <= 0 || x < 0 || x >= width {
+		return -1
+	}
+	for i := range n {
+		if x < width*(i+1)/n {
+			return i
+		}
+	}
+	return n - 1
+}

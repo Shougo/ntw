@@ -78,6 +78,9 @@ func newCursor(s *Server) *cursor {
 		if c.mode != grabNone || c.startGrab(uint32(ev.button)) {
 			return // the press starts a move or resize; the client never sees it
 		}
+		if ev.button == btnLeft && s.barClick(int(c.wlr.x), int(c.wlr.y)) {
+			return
+		}
 		// A click on another window (a floating one, or the tab under
 		// a floating one) gives it the focus.
 		surf, _, _ := s.surfaceAt(float64(c.wlr.x), float64(c.wlr.y))
