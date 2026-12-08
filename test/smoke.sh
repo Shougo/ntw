@@ -16,6 +16,8 @@ export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_HEADLESS_OUTPUTS=2
 unset WAYLAND_DISPLAY DISPLAY NTW_SOCK
 
 failed=0
+# A Go panic, a runtime error, or a signal in C code (wlroots).
+crash='^panic:|^fatal error:|cgo argument|^SIG[A-Z]+: |signal arrived during cgo execution'
 pass() { echo "ok   $*"; }
 fail() { echo "FAIL $*"; failed=1; }
 
@@ -34,10 +36,22 @@ wait_for() {
 
 finish() {
 	if [ "$failed" -ne 0 ]; then
+		# Where a crash starts: its first lines name the signal and the
+		# goroutine that was running, which the tail cuts off.
+		if grep -qE "$crash" "$log"; then
+			echo "--- ntw log: start of the crash ---"
+			grep -m 1 -n -A 60 -E "$crash" "$log"
+		fi
 		echo "--- ntw log (last 80 lines) ---"
 		tail -n 80 "$log"
 	fi
-	[ -n "${SMOKE_KEEP:-}" ] && cp -r "$dir" "$SMOKE_KEEP"
+	# Keep the log and the capture; not the run directory, whose sockets
+	# an artifact cannot hold.
+	if [ -n "${SMOKE_KEEP:-}" ]; then
+		mkdir -p "$SMOKE_KEEP"
+		cp "$log" "$SMOKE_KEEP"/
+		[ -f "$dir/shot.png" ] && cp "$dir/shot.png" "$SMOKE_KEEP"/
+	fi
 	exit "$failed"
 }
 
@@ -67,7 +81,7 @@ refuse() {
 }
 outputs() { ntwctl output; }
 
-check "ntwctl answers" ntwctl version
+check "ntwctl answers" ntwctl output
 check "two outputs" sh -c '[ "$(ntwctl output | wc -l)" -eq 2 ]'
 check "one primary output" sh -c '[ "$(ntwctl output | grep -c primary)" -eq 1 ]'
 check "the init file's bindings are there" sh -c 'ntwctl bindings | grep -q "^--inhibited mod+Shift+Escape"'
@@ -104,7 +118,7 @@ if command -v grim >/dev/null; then
 fi
 
 check "reload" ntwctl reload
-check "ntwctl still answers after reload" ntwctl version
+check "ntwctl still answers after reload" ntwctl output
 
 # A clean exit, without a panic or a cgo pointer error.
 ntwctl exit >/dev/null 2>&1
@@ -116,10 +130,10 @@ else
 	fail "ntw exited after ntwctl exit"
 	kill -9 "$pid" 2>/dev/null
 fi
-if grep -qE '^panic:|fatal error:|cgo argument' "$log"; then
-	fail "no panic in the log"
+if grep -qE "$crash" "$log"; then
+	fail "no crash in the log"
 else
-	pass "no panic in the log"
+	pass "no crash in the log"
 fi
 
 finish
