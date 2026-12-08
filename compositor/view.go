@@ -75,6 +75,7 @@ type xdgView struct {
 	resizeEdges uint32
 	urgent      bool
 	area        box // a tab's area, from the last Configure
+	sizeSent    sizeRequest
 
 	reqMove, reqResize *listener
 
@@ -240,10 +241,12 @@ func (v *xdgView) handleCommit() {
 	if wantFull {
 		v.SetFullscreen(true)
 	}
+	// The first configure is sent whatever the size.
+	v.sizeSent = sizeRequest{}
 	if _, _, w, h, ok := v.s.boxFor(v); ok {
-		C.wlr_xdg_toplevel_set_size(v.tl, C.int32_t(w), C.int32_t(h))
+		v.requestSize(w, h)
 	} else {
-		C.wlr_xdg_toplevel_set_size(v.tl, 0, 0)
+		v.requestSize(0, 0)
 	}
 }
 
@@ -273,6 +276,16 @@ func (v *xdgView) Configure(x, y, w, h int) {
 	v.area = box{x, y, w, h}
 	v.centerInArea()
 	if v.tl.base.initialized {
+		v.requestSize(w, h)
+	}
+}
+
+// requestSize asks the client for w×h. wlroots schedules a configure for
+// every request, even of the size the client has already; arrange runs
+// over every window whenever one opens or closes, so without this check
+// every window would be configured, and redraw, each time.
+func (v *xdgView) requestSize(w, h int) {
+	if v.sizeSent.need(w, h) {
 		C.wlr_xdg_toplevel_set_size(v.tl, C.int32_t(w), C.int32_t(h))
 	}
 }
@@ -354,7 +367,7 @@ func (v *xdgView) SetFloating(on bool, w, h int) {
 	if on {
 		// Not tiled: it may draw its own shadows and corners.
 		C.wlr_xdg_toplevel_set_tiled(v.tl, 0)
-		C.wlr_xdg_toplevel_set_size(v.tl, C.int32_t(w), C.int32_t(h))
+		v.requestSize(w, h)
 	} else {
 		C.wlr_xdg_toplevel_set_tiled(v.tl,
 			C.WLR_EDGE_TOP|C.WLR_EDGE_BOTTOM|C.WLR_EDGE_LEFT|C.WLR_EDGE_RIGHT)
@@ -399,9 +412,7 @@ func (v *xdgView) Limits() sizeLimits {
 	return sizeLimits{int(c.min_width), int(c.min_height), int(c.max_width), int(c.max_height)}
 }
 
-func (v *xdgView) RequestSize(w, h int) {
-	C.wlr_xdg_toplevel_set_size(v.tl, C.int32_t(w), C.int32_t(h))
-}
+func (v *xdgView) RequestSize(w, h int) { v.requestSize(w, h) }
 
 func (v *xdgView) BeginResize(edges uint32) {
 	g := v.Geometry()
