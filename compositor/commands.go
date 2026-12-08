@@ -42,10 +42,18 @@ func init() {
 			}
 			return "", s.setTouchpad(kv)
 		}},
-		"spawn":      {"spawn SHELL-COMMAND", cmdSpawn},
-		"bar":        {"bar status-command [SHELL-COMMAND] | bar mode dock|hide|invisible|toggle", cmdBar},
-		"tab":        {"tab next|prev|move left|move right|move workspace N", cmdTab},
-		"workspace":  {"workspace N|next|prev", cmdWorkspace},
+		"spawn":     {"spawn SHELL-COMMAND", cmdSpawn},
+		"bar":       {"bar status-command [SHELL-COMMAND] | bar mode dock|hide|invisible|toggle", cmdBar},
+		"tab":       {"tab next|prev|move left|move right|move workspace N", cmdTab},
+		"workspace": {"workspace N|next|prev | workspace N name [NAME]", cmdWorkspace},
+		"rule":      {"rule [app_id=REGEXP] [title=REGEXP] floating|tab|fullscreen|workspace N", cmdRule},
+		"rules": {"rules", func(s *Server, _ []string) (string, error) {
+			var lines []string
+			for _, r := range s.rules {
+				lines = append(lines, r.text)
+			}
+			return strings.Join(lines, "\n"), nil
+		}},
 		"fullscreen": {"fullscreen [toggle|enable|disable]", cmdFullscreen},
 		"floating":   {"floating [toggle|enable|disable]", cmdFloating},
 		"close": {"close", func(s *Server, _ []string) (string, error) {
@@ -119,7 +127,27 @@ func cmdSet(s *Server, args []string) (string, error) {
 	return "", nil
 }
 
+func cmdRule(s *Server, args []string) (string, error) {
+	r, err := parseRule(args)
+	if err != nil {
+		return "", err
+	}
+	s.rules = append(s.rules, r)
+	return "", nil
+}
+
 func cmdWorkspace(s *Server, args []string) (string, error) {
+	// "workspace N name NAME" names a workspace for the bar; without
+	// NAME the name is removed.
+	if len(args) >= 2 && args[1] == "name" {
+		n, err := workspaceNumber(args[0])
+		if err != nil {
+			return "", err
+		}
+		s.wsNames[n-1] = strings.Join(args[2:], " ")
+		s.updateBar()
+		return "", nil
+	}
 	if len(args) != 1 {
 		return "", fmt.Errorf("want a number, next or prev")
 	}
@@ -286,6 +314,8 @@ func (s *Server) RunInit() {
 // NTW_RELOAD=1 so it can skip starting programs a second time.
 func (s *Server) reload() {
 	s.bindings = nil
+	s.rules = nil
+	s.wsNames = [numWorkspaces]string{}
 	s.runInit(true)
 }
 

@@ -119,7 +119,7 @@ func (s *Server) updateBar() {
 
 	var wss []bar.Workspace
 	for _, n := range s.ws.nonEmpty() {
-		wss = append(wss, bar.Workspace{Name: strconv.Itoa(n), Focused: n == s.ws.number(),
+		wss = append(wss, bar.Workspace{Name: workspaceLabel(n, s.wsNames[n-1]), Focused: n == s.ws.number(),
 			Urgent: s.ws.anyOn(n, View.Urgent)})
 	}
 	if !b.bottomShown() {
@@ -161,6 +161,15 @@ func (s *Server) modHeld(held bool) {
 	if b.mode == barHide {
 		s.updateBar()
 	}
+}
+
+// workspaceLabel is the text of workspace n's button: its number, or
+// "N:NAME" once named, as sway shows a workspace named "2:web".
+func workspaceLabel(n int, name string) string {
+	if name == "" {
+		return strconv.Itoa(n)
+	}
+	return strconv.Itoa(n) + ":" + name
 }
 
 // showImage puts img on node at (x, y) in the layout.

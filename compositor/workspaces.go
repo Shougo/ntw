@@ -52,6 +52,25 @@ func (w *workspaces[T]) step(d int) bool {
 // add puts v in the current workspace, after its current tab.
 func (w *workspaces[T]) add(v T) { w.current().add(v) }
 
+// addTo puts v in workspace n (1-based) as its current tab; 0 or an
+// invalid n means the current workspace.
+func (w *workspaces[T]) addTo(n int, v T) {
+	if n < 1 || n > numWorkspaces {
+		n = w.cur + 1
+	}
+	w.list[n-1].add(v)
+}
+
+// addFloatTo puts v on top of workspace n's floating windows, focused
+// there; 0 or an invalid n means the current workspace.
+func (w *workspaces[T]) addFloatTo(n int, v T) {
+	if n < 1 || n > numWorkspaces {
+		n = w.cur + 1
+	}
+	w.floats[n-1] = append(w.floats[n-1], v)
+	w.floatFocus[n-1] = true
+}
+
 // addFloat puts v on top of the current workspace's floating windows and
 // gives it the focus.
 func (w *workspaces[T]) addFloat(v T) {

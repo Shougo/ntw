@@ -215,3 +215,21 @@ func TestAnyOn(t *testing.T) {
 		t.Error("anyOn")
 	}
 }
+
+func TestAddTo(t *testing.T) {
+	var w workspaces[string]
+	w.add("here")
+	w.addTo(3, "there")
+	w.addFloatTo(3, "dlg")
+	w.addTo(0, "also here")
+	if w.number() != 1 {
+		t.Fatalf("addTo switched to workspace %d", w.number())
+	}
+	if !slices.Equal(w.current().items, []string{"here", "also here"}) {
+		t.Errorf("workspace 1 = %q", w.current().items)
+	}
+	w.switchTo(3)
+	if v, _ := w.focused(); v != "dlg" || !slices.Equal(w.current().items, []string{"there"}) {
+		t.Errorf("workspace 3: focused %q, tabs %q", v, w.current().items)
+	}
+}

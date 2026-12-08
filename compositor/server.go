@@ -81,7 +81,10 @@ type Server struct {
 	mod       uint32 // the modifier "mod" stands for in key bindings
 	modLocked bool   // set by -mod; "set mod" is then ignored
 	bindings  []binding
-	initPath  string
+	rules     []rule
+	// wsNames are the names "workspace N name NAME" gave; "" for none.
+	wsNames  [numWorkspaces]string
+	initPath string
 
 	ipc       *ipc.Server
 	ipcSource *C.struct_wl_event_source
@@ -627,8 +630,11 @@ func (s *Server) refocusKeyboard() {
 
 // addView is called when a view is mapped. It opens on the workspace on
 // screen.
-func (s *Server) addView(v View) {
-	s.ws.add(v)
+// addView is called when a tab view is mapped. It opens on the workspace
+// on screen, or on workspace n (1-based) when a rule says so; the screen
+// then stays where it is, as with sway's assign.
+func (s *Server) addView(v View, n int) {
+	s.ws.addTo(n, v)
 	s.arrange()
 }
 
@@ -668,9 +674,9 @@ func (s *Server) modPressed() bool {
 }
 
 // addFloatView is called when a floating view is mapped. It floats on the
-// workspace on screen, on top and focused.
-func (s *Server) addFloatView(v View) {
-	s.ws.addFloat(v)
+// workspace on screen, or on workspace n, on top and focused.
+func (s *Server) addFloatView(v View, n int) {
+	s.ws.addFloatTo(n, v)
 	s.arrange()
 }
 

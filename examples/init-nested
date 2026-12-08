@@ -51,6 +51,13 @@ c bind mod+m bar mode toggle
 c bind mod+f fullscreen toggle
 c bind mod+Shift+space floating toggle
 
+# Window rules, like sway's for_window and assign. They are cleared and
+# set again on every reload. From the sway config: windows with neither
+# app_id nor title (splash screens, helpers) float.
+c rule app_id=^$ title=^$ floating
+# c rule app_id=^firefox$ workspace 2
+# c workspace 2 name web
+
 c bind mod+Shift+c reload
 c bind mod+Shift+e exit
 

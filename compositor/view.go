@@ -96,15 +96,25 @@ func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
 	v.mapL = listen(&surf.events._map, func(unsafe.Pointer) {
 		// Judge floating again at map, as sway does: toolkits such as
 		// GTK send the minimum and maximum size only after the first
-		// commit.
-		if !v.floating && !v.fullscreen && shouldFloat(v.tl) {
-			v.SetFloating(true, 0, 0)
+		// commit, and the app_id and title may have arrived since.
+		p := v.placement()
+		if p.fullscreen && !v.fullscreen {
+			v.SetFullscreen(true)
 		}
-		debugf("map: app_id=%q floating=%v", v.AppID(), v.floating)
+		switch want := v.wantFloating(p); {
+		case v.fullscreen && v.floating:
+			v.SetFloating(false, 0, 0)
+		case !v.fullscreen && want && !v.floating:
+			v.SetFloating(true, 0, 0)
+		case !want && v.floating:
+			v.SetFloating(false, 0, 0)
+		}
+		debugf("map: app_id=%q title=%q floating=%v workspace=%d",
+			v.AppID(), v.Title(), v.floating, p.workspace)
 		if v.floating {
-			s.addFloatView(v)
+			s.addFloatView(v, p.workspace)
 		} else {
-			s.addView(v)
+			s.addView(v, p.workspace)
 		}
 	})
 	v.unmapL = listen(&surf.events.unmap, func(unsafe.Pointer) {
@@ -194,7 +204,9 @@ func (v *xdgView) handleCommit() {
 	}
 	// Dialogs and the like float; the first configure lets them pick
 	// their own size.
-	if !bool(v.tl.requested.fullscreen) && shouldFloat(v.tl) {
+	p := v.placement()
+	wantFull := bool(v.tl.requested.fullscreen) || p.fullscreen
+	if !wantFull && v.wantFloating(p) {
 		v.SetFloating(true, 0, 0)
 		return
 	}
@@ -203,8 +215,9 @@ func (v *xdgView) handleCommit() {
 	// it drops shadows and rounded corners.
 	C.wlr_xdg_toplevel_set_tiled(v.tl,
 		C.WLR_EDGE_TOP|C.WLR_EDGE_BOTTOM|C.WLR_EDGE_LEFT|C.WLR_EDGE_RIGHT)
-	// A client may ask for fullscreen before it maps (mpv --fs).
-	if v.tl.requested.fullscreen {
+	// A client may ask for fullscreen before it maps (mpv --fs), or a
+	// rule may.
+	if wantFull {
 		v.SetFullscreen(true)
 	}
 	if _, _, w, h, ok := v.s.boxFor(v); ok {
@@ -262,17 +275,30 @@ func (v *xdgView) Surface() *C.struct_wlr_surface { return v.tl.base.surface }
 //
 //   - it has a parent: a dialog of another window (file chooser, preferences);
 //   - its width or height is fixed (minimum = maximum), as zenity's are:
-//     it cannot fill the screen;
-//   - it has neither app_id nor title, like the sway config's
-//     for_window [app_id="^$" title="^$"] rule for splash and helper windows.
+//     it cannot fill the screen.
 //
-// The first two are sway's own rule (wants_floating in xdg_shell.c).
+// This is sway's own rule (wants_floating in xdg_shell.c). Anything else,
+// such as the sway config's for_window [app_id="^$" title="^$"], is a
+// "rule" in the init file.
 func shouldFloat(tl *C.struct_wlr_xdg_toplevel) bool {
 	c := tl.current
 	return tl.parent != nil ||
 		(c.min_width > 0 && c.min_height > 0 &&
-			(c.min_width == c.max_width || c.min_height == c.max_height)) ||
-		(tl.app_id == nil || *tl.app_id == 0) && (tl.title == nil || *tl.title == 0)
+			(c.min_width == c.max_width || c.min_height == c.max_height))
+}
+
+// placement is what the rules say about v now.
+func (v *xdgView) placement() placement {
+	return placementFor(v.s.rules, v.AppID(), v.Title())
+}
+
+// wantFloating says whether v should float: as a rule says, or else by
+// shouldFloat.
+func (v *xdgView) wantFloating(p placement) bool {
+	if p.floating != nil {
+		return *p.floating
+	}
+	return shouldFloat(v.tl)
 }
 
 func (v *xdgView) Floating() bool { return v.floating }
