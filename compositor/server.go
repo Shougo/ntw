@@ -12,6 +12,7 @@ import (
 	"os"
 	"runtime"
 	"runtime/cgo"
+	"slices"
 	"unsafe"
 
 	"github.com/Shougo/ntw/bar"
@@ -47,9 +48,12 @@ type Server struct {
 	// Scene trees, from the bottom: layer shell background and bottom,
 	// windows, bars, layer shell top and overlay. Output backgrounds are
 	// below all of them.
-	layers   [numLayers]*C.struct_wlr_scene_tree
-	viewTree *C.struct_wlr_scene_tree
-	barTree  *C.struct_wlr_scene_tree
+	layers    [numLayers]*C.struct_wlr_scene_tree
+	viewTree  *C.struct_wlr_scene_tree
+	floatTree *C.struct_wlr_scene_tree
+	barTree   *C.struct_wlr_scene_tree
+
+	views map[*C.struct_wlr_xdg_toplevel]*xdgView
 
 	status       *statusCommand // nil without "bar status-command"
 	statusBlocks []bar.Block
@@ -137,6 +141,7 @@ func NewServer() (*Server, error) {
 		outputs:   map[*C.struct_wlr_output]*output{},
 		keyboards: map[*C.struct_wlr_keyboard]*keyboard{},
 		pointers:  map[*C.struct_wlr_input_device]struct{}{},
+		views:     map[*C.struct_wlr_xdg_toplevel]*xdgView{},
 		repeat:    defaultRepeat,
 		mod:       C.WLR_MODIFIER_LOGO,
 	}
@@ -183,6 +188,7 @@ func NewServer() (*Server, error) {
 	s.layers[C.ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND] = newTree()
 	s.layers[C.ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM] = newTree()
 	s.viewTree = newTree()
+	s.floatTree = newTree()
 	s.barTree = newTree()
 	s.layers[C.ZWLR_LAYER_SHELL_V1_LAYER_TOP] = newTree()
 	s.layers[C.ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY] = newTree()
@@ -490,10 +496,17 @@ func (s *Server) boxFor(v View) (x, y, w, h int, ok bool) {
 }
 
 // arrange gives every view its area and shows only the current one.
+// Floating views keep their size and are centered between the bars.
 func (s *Server) arrange() {
 	// Views on other workspaces get their size too, so switching
 	// workspaces shows them at the right size at once.
 	s.ws.all(func(v View) {
+		if v.Floating() {
+			if x, y, w, h, ok := s.viewBox(); ok {
+				v.PlaceFloating(box{x, y, w, h})
+			}
+			return
+		}
 		if x, y, w, h, ok := s.boxFor(v); ok {
 			v.Configure(x, y, w, h)
 		}
@@ -518,12 +531,17 @@ func (s *Server) currentFullscreen() bool {
 // showCurrent shows the current view of the current workspace, hides every
 // other view and moves the keyboard focus to the current view.
 func (s *Server) showCurrent() {
-	cur, ok := s.ws.current().current()
-	s.ws.all(func(v View) { v.SetVisible(v == cur) })
-	if !ok {
-		s.focus(nil)
+	cur, _ := s.ws.current().current()
+	floats := s.ws.currentFloats()
+	s.ws.all(func(v View) { v.SetVisible(v == cur || slices.Contains(floats, v)) })
+	// Stack the floating views in their order, the focused one on top.
+	for _, v := range floats {
+		v.Raise()
+	}
+	if v, ok := s.ws.focused(); ok {
+		s.focus(v)
 	} else {
-		s.focus(cur)
+		s.focus(nil)
 	}
 	s.updateBar()
 	// A fullscreen window covers the top layer (panels), as in sway;
@@ -593,6 +611,37 @@ func (s *Server) addView(v View) {
 	s.arrange()
 }
 
+// addFloatView is called when a floating view is mapped. It floats on the
+// workspace on screen, on top and focused.
+func (s *Server) addFloatView(v View) {
+	s.ws.addFloat(v)
+	s.arrange()
+}
+
+// setFloating makes v float above the tab or turns it into a tab, as the
+// "floating" command does. A tab that starts floating gets half the width
+// and height of the window area, as it has no smaller size of its own.
+func (s *Server) setFloating(v View, on bool) {
+	if !s.ws.setFloating(v, on) {
+		return
+	}
+	w, h := 0, 0
+	if _, _, aw, ah, ok := s.viewBox(); ok && on {
+		w, h = aw/2, ah/2
+	}
+	v.SetFloating(on, w, h)
+	s.arrange()
+}
+
+// focusView gives v the focus, as a click or an activation request does:
+// its workspace comes on screen, a floating view is raised, a tab becomes
+// the current tab.
+func (s *Server) focusView(v View) {
+	if s.ws.focusWindow(v) {
+		s.showCurrent()
+	}
+}
+
 // removeView is called when a view is unmapped.
 func (s *Server) removeView(v View) {
 	found, onCurrent := s.ws.remove(v)
@@ -610,11 +659,13 @@ func (s *Server) removeView(v View) {
 }
 
 func (s *Server) nextView() {
+	s.ws.focusTab()
 	s.ws.current().next()
 	s.showCurrent()
 }
 
 func (s *Server) prevView() {
+	s.ws.focusTab()
 	s.ws.current().prev()
 	s.showCurrent()
 }
@@ -640,16 +691,18 @@ func (s *Server) stepWorkspace(d int) {
 	}
 }
 
-// moveViewToWorkspace sends the current tab to workspace n (1-based). The
-// workspace on screen stays, as with sway's "move container to workspace".
+// moveViewToWorkspace sends the focused view, tab or floating, to
+// workspace n (1-based). The workspace on screen stays, as with sway's
+// "move container to workspace".
 func (s *Server) moveViewToWorkspace(n int) {
 	if s.ws.moveCurrentTo(n) {
 		s.showCurrent()
 	}
 }
 
+// closeView closes the focused view, floating or not.
 func (s *Server) closeView() {
-	if v, ok := s.ws.current().current(); ok {
+	if v, ok := s.ws.focused(); ok {
 		v.Close()
 	}
 }

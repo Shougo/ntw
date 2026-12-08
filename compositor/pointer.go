@@ -11,9 +11,8 @@ const cursorSize = 24
 // cursor tracks the pointer position over the outputs and forwards
 // pointer events to the surface under it.
 //
-// ntw shows one window at a time, so a click never needs to change the
-// focused window: the window under the pointer is always the current tab
-// (or one of its popups).
+// A click focuses the window under the pointer: the current tab or a
+// floating window above it.
 type cursor struct {
 	s        *Server
 	wlr      *C.struct_wlr_cursor
@@ -43,6 +42,14 @@ func newCursor(s *Server) *cursor {
 	})
 	c.button = listen(&c.wlr.events.button, func(data unsafe.Pointer) {
 		ev := (*C.struct_wlr_pointer_button_event)(data)
+		// A click on another window (a floating one, or the tab under
+		// a floating one) gives it the focus.
+		if ev.state == C.WL_POINTER_BUTTON_STATE_PRESSED {
+			surf, _, _ := s.surfaceAt(float64(c.wlr.x), float64(c.wlr.y))
+			if v := s.viewOf(surf); v != nil && v != s.focused {
+				s.focusView(v)
+			}
+		}
 		C.wlr_seat_pointer_notify_button(s.seat, ev.time_msec, ev.button, ev.state)
 	})
 	c.axis = listen(&c.wlr.events.axis, func(data unsafe.Pointer) {

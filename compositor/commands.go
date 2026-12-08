@@ -47,6 +47,7 @@ func init() {
 		"tab":        {"tab next|prev|move left|move right|move workspace N", cmdTab},
 		"workspace":  {"workspace N|next|prev", cmdWorkspace},
 		"fullscreen": {"fullscreen [toggle|enable|disable]", cmdFullscreen},
+		"floating":   {"floating [toggle|enable|disable]", cmdFloating},
 		"close": {"close", func(s *Server, _ []string) (string, error) {
 			s.closeView()
 			return "", nil
@@ -195,10 +196,20 @@ func cmdBar(s *Server, args []string) (string, error) {
 	return "", fmt.Errorf("unknown bar command %q", args[0])
 }
 
+func cmdFloating(s *Server, args []string) (string, error) {
+	v, ok := s.ws.focused()
+	on, err := toggleArg(ok && s.ws.isFloat(v), args)
+	if err != nil || !ok {
+		return "", err
+	}
+	s.setFloating(v, on)
+	return "", nil
+}
+
 func cmdFullscreen(s *Server, args []string) (string, error) {
 	v, ok := s.ws.current().current()
 	cur := ok && v.Fullscreen()
-	on, err := fullscreenArg(cur, args)
+	on, err := toggleArg(cur, args)
 	if err != nil || !ok {
 		return "", err
 	}
@@ -206,9 +217,9 @@ func cmdFullscreen(s *Server, args []string) (string, error) {
 	return "", nil
 }
 
-// fullscreenArg returns the fullscreen state "fullscreen ARGS" asks for
-// when the current state is cur. No argument means toggle, as in sway.
-func fullscreenArg(cur bool, args []string) (bool, error) {
+// toggleArg returns the state "fullscreen ARGS" or "floating ARGS" asks
+// for when the current state is cur. No argument means toggle, as in sway.
+func toggleArg(cur bool, args []string) (bool, error) {
 	switch strings.Join(args, " ") {
 	case "", "toggle":
 		return !cur, nil

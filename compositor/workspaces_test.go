@@ -120,3 +120,87 @@ func TestWorkspacesNonEmptyAndAll(t *testing.T) {
 		t.Fatalf("all = %v, want %v", all, want)
 	}
 }
+
+func TestFloats(t *testing.T) {
+	var w workspaces[string]
+	w.add("tab")
+	w.addFloat("dlg1")
+	w.addFloat("dlg2")
+	if v, _ := w.focused(); v != "dlg2" {
+		t.Fatalf("focused = %q, want the newest float", v)
+	}
+	// Clicking the lower dialog raises it.
+	w.focusWindow("dlg1")
+	if fs := w.currentFloats(); fs[len(fs)-1] != "dlg1" {
+		t.Fatalf("floats = %q, want dlg1 on top", fs)
+	}
+	// Switching tabs moves the focus to the tab.
+	w.focusTab()
+	if v, _ := w.focused(); v != "tab" {
+		t.Fatalf("focused = %q after focusTab", v)
+	}
+	w.focusWindow("dlg2")
+	w.remove("dlg2")
+	if v, _ := w.focused(); v != "dlg1" {
+		t.Fatalf("focused = %q after closing the top float", v)
+	}
+	w.remove("dlg1")
+	if v, _ := w.focused(); v != "tab" {
+		t.Fatalf("focused = %q with no floats", v)
+	}
+	if !w.contains("tab") || w.contains("dlg1") || w.isFloat("tab") {
+		t.Fatal("contains/isFloat wrong")
+	}
+}
+
+func TestFloatsOnlyWorkspaceCounts(t *testing.T) {
+	var w workspaces[string]
+	w.switchTo(3)
+	w.addFloat("dlg")
+	w.switchTo(1)
+	if got := w.nonEmpty(); !slices.Equal(got, []int{1, 3}) {
+		t.Fatalf("nonEmpty = %v", got)
+	}
+	if !w.step(1) || w.number() != 3 {
+		t.Fatalf("step did not reach the workspace with only a float: %d", w.number())
+	}
+	n := 0
+	w.all(func(string) { n++ })
+	if n != 1 {
+		t.Fatalf("all visited %d windows", n)
+	}
+}
+
+func TestSetFloatingAndMove(t *testing.T) {
+	var w workspaces[string]
+	w.add("a")
+	w.add("b")
+	if !w.setFloating("b", true) || !w.isFloat("b") || w.current().index("b") >= 0 {
+		t.Fatal("b did not become floating")
+	}
+	if v, _ := w.focused(); v != "b" {
+		t.Fatalf("focused = %q", v)
+	}
+	if w.setFloating("b", true) {
+		t.Fatal("setting the same state reported a change")
+	}
+	// Moving the focused float takes it, not the tab.
+	w.moveCurrentTo(2)
+	if w.isFloat("b") && slices.Contains(w.currentFloats(), "b") {
+		t.Fatal("b still on workspace 1")
+	}
+	w.switchTo(2)
+	if !slices.Equal(w.currentFloats(), []string{"b"}) {
+		t.Fatalf("workspace 2 floats = %q", w.currentFloats())
+	}
+	if !w.setFloating("b", false) || w.isFloat("b") {
+		t.Fatal("b did not become a tab")
+	}
+	if v, _ := w.focused(); v != "b" {
+		t.Fatalf("focused = %q, want b as the current tab", v)
+	}
+	// focusWindow switches to the window's workspace.
+	if !w.focusWindow("a") || w.number() != 1 {
+		t.Fatalf("focusWindow(a): workspace %d", w.number())
+	}
+}

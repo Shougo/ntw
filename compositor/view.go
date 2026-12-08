@@ -24,6 +24,15 @@ type View interface {
 	// it and tells the client. The size comes with the next Configure.
 	Fullscreen() bool
 	SetFullscreen(on bool)
+	// Floating reports whether the view floats above the tab;
+	// SetFloating changes it. A floating view asks for the size w×h, or
+	// picks its own size when both are 0. PlaceFloating centers it in
+	// area at its current size.
+	Floating() bool
+	SetFloating(on bool, w, h int)
+	PlaceFloating(area box)
+	// Raise puts the view above its siblings in the scene.
+	Raise()
 }
 
 // xdgView is an xdg-shell toplevel.
@@ -33,6 +42,9 @@ type xdgView struct {
 	tree *C.struct_wlr_scene_tree
 
 	fullscreen bool
+	floating   bool
+	placedW    int // size PlaceFloating last centered, to re-center on change
+	placedH    int
 
 	mapL, unmapL, commitL, destroyL *listener
 	reqMaximize, reqFullscreen      *listener
@@ -41,6 +53,7 @@ type xdgView struct {
 
 func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
 	v := &xdgView{s: s, tl: tl}
+	s.views[tl] = v
 
 	// The scene tree follows the surface: wlroots destroys it with the
 	// xdg_surface. Popups look up their parent's tree through base.data.
@@ -50,8 +63,12 @@ func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
 
 	surf := tl.base.surface
 	v.mapL = listen(&surf.events._map, func(unsafe.Pointer) {
-		debugf("map: app_id=%q", v.AppID())
-		s.addView(v)
+		debugf("map: app_id=%q floating=%v", v.AppID(), v.floating)
+		if v.floating {
+			s.addFloatView(v)
+		} else {
+			s.addView(v)
+		}
 	})
 	v.unmapL = listen(&surf.events.unmap, func(unsafe.Pointer) {
 		debugf("unmap: app_id=%q", v.AppID())
@@ -86,6 +103,11 @@ func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
 				C.GoString(v.tl.requested.fullscreen_output.name))
 		}
 		if s.ws.contains(v) {
+			// Fullscreen is for tabs: a floating window that asks for it
+			// becomes the current tab first.
+			if on && v.floating {
+				s.setFloating(v, false)
+			}
 			s.setFullscreen(v, on)
 		} else {
 			v.SetFullscreen(on)
@@ -99,6 +121,21 @@ func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
 
 func (v *xdgView) handleCommit() {
 	if !v.tl.base.initial_commit {
+		// A floating window that changed its size is centered again.
+		if v.floating && bool(v.tl.base.surface.mapped) {
+			g := v.tl.base.geometry
+			if int(g.width) != v.placedW || int(g.height) != v.placedH {
+				if x, y, w, h, ok := v.s.viewBox(); ok {
+					v.PlaceFloating(box{x, y, w, h})
+				}
+			}
+		}
+		return
+	}
+	// Dialogs and the like float; the first configure lets them pick
+	// their own size.
+	if !bool(v.tl.requested.fullscreen) && shouldFloat(v.tl) {
+		v.SetFloating(true, 0, 0)
 		return
 	}
 	// The first configure decides the size the client maps with. Tell it
@@ -127,6 +164,7 @@ func (v *xdgView) handleDestroy() {
 	v.reqFullscreen.remove()
 	v.setTitle.remove()
 	v.setAppID.remove()
+	delete(v.s.views, v.tl)
 	// Normally unmap already removed it; this covers a destroy without
 	// unmap.
 	v.s.removeView(v)
@@ -154,6 +192,60 @@ func (v *xdgView) SetVisible(visible bool) {
 }
 
 func (v *xdgView) Surface() *C.struct_wlr_surface { return v.tl.base.surface }
+
+// shouldFloat says whether a new window floats instead of becoming a tab,
+// judged at its first commit:
+//
+//   - it has a parent: a dialog of another window (file chooser, preferences);
+//   - its size is fixed (minimum = maximum): it cannot fill the screen;
+//   - it has neither app_id nor title, like the sway config's
+//     for_window [app_id="^$" title="^$"] rule for splash and helper windows.
+func shouldFloat(tl *C.struct_wlr_xdg_toplevel) bool {
+	c := tl.current
+	return tl.parent != nil ||
+		(c.min_width > 0 && c.min_height > 0 &&
+			c.min_width == c.max_width && c.min_height == c.max_height) ||
+		(tl.app_id == nil || *tl.app_id == 0) && (tl.title == nil || *tl.title == 0)
+}
+
+func (v *xdgView) Floating() bool { return v.floating }
+
+func (v *xdgView) SetFloating(on bool, w, h int) {
+	v.floating = on
+	v.placedW, v.placedH = 0, 0
+	tree := v.s.viewTree
+	if on {
+		tree = v.s.floatTree
+	}
+	C.wlr_scene_node_reparent(&v.tree.node, tree)
+	if !v.tl.base.initialized {
+		return
+	}
+	if on {
+		// Not tiled: it may draw its own shadows and corners.
+		C.wlr_xdg_toplevel_set_tiled(v.tl, 0)
+		C.wlr_xdg_toplevel_set_size(v.tl, C.int32_t(w), C.int32_t(h))
+	} else {
+		C.wlr_xdg_toplevel_set_tiled(v.tl,
+			C.WLR_EDGE_TOP|C.WLR_EDGE_BOTTOM|C.WLR_EDGE_LEFT|C.WLR_EDGE_RIGHT)
+	}
+}
+
+func (v *xdgView) PlaceFloating(area box) {
+	g := v.tl.base.geometry
+	w, h := int(g.width), int(g.height)
+	if w == 0 || h == 0 {
+		return // not committed a size yet; placed on the next commit
+	}
+	v.placedW, v.placedH = w, h
+	// Center the window geometry; the surface may extend beyond it with
+	// shadows (geometry x/y is that offset).
+	x := area.x + (area.w-w)/2 - int(g.x)
+	y := area.y + (area.h-h)/2 - int(g.y)
+	C.wlr_scene_node_set_position(&v.tree.node, C.int(x), C.int(y))
+}
+
+func (v *xdgView) Raise() { C.wlr_scene_node_raise_to_top(&v.tree.node) }
 
 func (v *xdgView) Fullscreen() bool { return v.fullscreen }
 
@@ -196,4 +288,28 @@ func newXDGPopup(p *C.struct_wlr_xdg_popup) {
 		pp.commitL.remove()
 		pp.destroyL.remove()
 	})
+}
+
+// viewOf returns the view a surface belongs to: the toplevel itself, one
+// of its subsurfaces, or one of its popups (followed up to the toplevel).
+// It returns nil for anything else, such as a layer surface.
+func (s *Server) viewOf(surf *C.struct_wlr_surface) View {
+	for range 16 { // popups nest only a few levels deep
+		if surf == nil {
+			return nil
+		}
+		root := C.wlr_surface_get_root_surface(surf)
+		if tl := C.wlr_xdg_toplevel_try_from_wlr_surface(root); tl != nil {
+			if v, ok := s.views[tl]; ok {
+				return v
+			}
+			return nil
+		}
+		p := C.wlr_xdg_popup_try_from_wlr_surface(root)
+		if p == nil {
+			return nil
+		}
+		surf = p.parent
+	}
+	return nil
 }
