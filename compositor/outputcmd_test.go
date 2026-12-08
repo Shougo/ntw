@@ -67,3 +67,43 @@ func TestOutputCommandWithoutOutputs(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestParseOutputPrimaryEnable(t *testing.T) {
+	c, err := parseOutputCommand([]string{"HDMI-A-1", "primary"})
+	if err != nil || !c.primary {
+		t.Fatalf("primary: %+v, %v", c, err)
+	}
+	c, err = parseOutputCommand([]string{"eDP-1", "disable"})
+	if err != nil || c.enable == nil || *c.enable {
+		t.Fatalf("disable: %+v, %v", c, err)
+	}
+	c, err = parseOutputCommand([]string{"*", "enable"})
+	if err != nil || c.enable == nil || !*c.enable {
+		t.Fatalf("enable: %+v, %v", c, err)
+	}
+	for _, args := range [][]string{{"*", "primary"}, {"eDP-1", "off"}} {
+		if _, err := parseOutputCommand(args); err == nil {
+			t.Errorf("parseOutputCommand(%q) succeeded", args)
+		}
+	}
+}
+
+func TestPickPrimary(t *testing.T) {
+	both := []string{"eDP-1", "HDMI-A-1"}
+	for _, c := range []struct {
+		usable             []string
+		preferred, current string
+		want               string
+	}{
+		{both, "HDMI-A-1", "eDP-1", "HDMI-A-1"},           // the preferred one, once plugged in
+		{[]string{"eDP-1"}, "HDMI-A-1", "eDP-1", "eDP-1"}, // preferred not plugged in
+		{both, "", "eDP-1", "eDP-1"},                      // no preference: stay
+		{[]string{"HDMI-A-1"}, "", "eDP-1", "HDMI-A-1"},   // current disabled: move
+		{both, "", "", "HDMI-A-1"},                        // first by name
+		{nil, "eDP-1", "eDP-1", ""},
+	} {
+		if got := pickPrimary(c.usable, c.preferred, c.current); got != c.want {
+			t.Errorf("pickPrimary(%q, %q, %q) = %q, want %q", c.usable, c.preferred, c.current, got, c.want)
+		}
+	}
+}

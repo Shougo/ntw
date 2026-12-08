@@ -117,6 +117,11 @@ func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
 		} else {
 			s.addView(v, p.workspace)
 		}
+		// Asked before mapping to be fullscreen on another output
+		// (wl-mirror --fullscreen-output): pinned there.
+		if o := s.pinTarget(v.tl.requested.fullscreen_output); v.fullscreen && o != nil {
+			s.pin(v, o)
+		}
 	})
 	v.unmapL = listen(&surf.events.unmap, func(unsafe.Pointer) {
 		debugf("unmap: app_id=%q", v.AppID())
@@ -143,12 +148,20 @@ func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
 			return
 		}
 		on := bool(v.tl.requested.fullscreen)
-		if on && v.tl.requested.fullscreen_output != nil {
-			// wl-mirror asks for a given output. ntw shows windows on
-			// one output only for now, so the window goes fullscreen
-			// there.
-			debugf("fullscreen on output %s requested; using the primary output",
-				C.GoString(v.tl.requested.fullscreen_output.name))
+		// Fullscreen on another output than the tabs' (wl-mirror):
+		// pinned there.
+		if o := s.pinTarget(v.tl.requested.fullscreen_output); on && o != nil &&
+			(s.ws.contains(v) || s.pinnedOutput(v) != nil) {
+			s.pin(v, o)
+			return
+		}
+		// Leaving fullscreen, or going fullscreen among the tabs: a
+		// pinned window rejoins the tabs first.
+		if p := s.pinnedOutput(v); p != nil {
+			s.unpin(p)
+			if !on {
+				return
+			}
 		}
 		if s.ws.contains(v) {
 			// Fullscreen is for tabs: a floating window that asks for it

@@ -90,6 +90,9 @@ func (s *Server) surfaceOnScreen(surf *C.struct_wlr_surface) bool {
 		return false
 	}
 	if v := s.viewOf(surf); v != nil {
+		if s.pinnedOutput(v) != nil {
+			return true
+		}
 		if cur, ok := s.ws.current().current(); ok && cur == v {
 			return true
 		}

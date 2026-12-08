@@ -2,6 +2,7 @@ package compositor
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 )
 
@@ -10,14 +11,20 @@ import (
 //	output                       list the outputs
 //	output NAME|* power on|off|toggle
 //	output NAME|* scale FACTOR   e.g. 1, 1.25, 2
+//	output NAME primary          show the tabs and bars on NAME
+//	output NAME|* enable|disable use an output or not
 //
-// NAME is an output name such as eDP-1; * is every output. A scale is
-// remembered and applied again to an output plugged in later; power acts
-// on the outputs there now, as swayidle wants.
+// NAME is an output name such as eDP-1; * is every output. A scale and
+// the primary output are remembered and applied again to an output
+// plugged in later; power, enable and disable act on the outputs there
+// now. power is for swayidle: windows stay where they are. disable stops
+// using the output: windows move to another one.
 type outputCommand struct {
-	target string // name or "*"
-	power  powerAction
-	scale  float64 // 0 when the command sets no scale
+	target  string // name or "*"
+	power   powerAction
+	scale   float64 // 0 when the command sets no scale
+	primary bool
+	enable  *bool // nil when the command neither enables nor disables
 }
 
 type powerAction int
@@ -37,8 +44,24 @@ const (
 )
 
 func parseOutputCommand(args []string) (outputCommand, error) {
+	if len(args) == 2 {
+		c := outputCommand{target: args[0]}
+		switch args[1] {
+		case "primary":
+			if c.target == "*" {
+				return c, fmt.Errorf("primary: name one output")
+			}
+			c.primary = true
+		case "enable", "disable":
+			on := args[1] == "enable"
+			c.enable = &on
+		default:
+			return c, fmt.Errorf("unknown output setting %q (want primary, enable or disable)", args[1])
+		}
+		return c, nil
+	}
 	if len(args) != 3 {
-		return outputCommand{}, fmt.Errorf("want NAME|* power on|off|toggle, or NAME|* scale FACTOR")
+		return outputCommand{}, fmt.Errorf("want NAME|* power on|off|toggle, NAME|* scale FACTOR, NAME primary or NAME|* enable|disable")
 	}
 	c := outputCommand{target: args[0]}
 	switch args[1] {
@@ -91,4 +114,21 @@ func scaleFor(scales map[string]float64, name string) float64 {
 		return f
 	}
 	return scales["*"]
+}
+
+// pickPrimary returns the name of the output to show the tabs and bars
+// on, among the usable ones (on and not disabled): the preferred one,
+// else the current one, else the first by name so the choice does not
+// depend on the order outputs were found in. "" when none is usable.
+func pickPrimary(usable []string, preferred, current string) string {
+	if slices.Contains(usable, preferred) {
+		return preferred
+	}
+	if slices.Contains(usable, current) {
+		return current
+	}
+	if len(usable) == 0 {
+		return ""
+	}
+	return slices.Min(usable)
 }

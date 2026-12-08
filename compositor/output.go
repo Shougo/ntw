@@ -20,6 +20,14 @@ func cmdOutput(s *Server, args []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if c.primary {
+		s.preferredPrimary = c.target
+		s.updatePrimary()
+		return "", nil
+	}
+	if c.enable != nil {
+		return "", s.enableOutputs(c)
+	}
 	if c.scale > 0 {
 		if s.outputScales == nil {
 			s.outputScales = map[string]float64{}
@@ -34,6 +42,9 @@ func cmdOutput(s *Server, args []string) (string, error) {
 			continue
 		}
 		found = true
+		if o.disabled && c.power != powerNone {
+			continue // "output NAME enable" brings it back
+		}
 		on := c.powerState(bool(o.wlr.enabled))
 		if err := s.applyOutput(o, on, c.scale); err != nil {
 			errs = append(errs, err.Error())
@@ -60,6 +71,9 @@ func (s *Server) listOutputs() string {
 		}
 		line := fmt.Sprintf("%s %dx%d scale %g power %s", C.GoString(o.wlr.name),
 			int(o.wlr.width), int(o.wlr.height), float64(o.wlr.scale), power)
+		if o.disabled {
+			line += " disabled"
+		}
 		if o == s.primary {
 			line += " primary"
 		}
@@ -113,6 +127,81 @@ func (s *Server) outputChanged(o *output) {
 	if o.wlr.enabled {
 		C.wlr_output_schedule_frame(o.wlr)
 	}
+}
+
+// updatePrimary chooses the output the tabs and bars are shown on, after
+// outputs come, go, or are enabled or disabled, or "output NAME primary".
+func (s *Server) updatePrimary() {
+	byName := map[string]*output{}
+	var usable []string
+	for _, o := range s.outputs {
+		if !o.disabled {
+			name := C.GoString(o.wlr.name)
+			byName[name] = o
+			usable = append(usable, name)
+		}
+	}
+	cur := ""
+	if s.primary != nil {
+		cur = C.GoString(s.primary.wlr.name)
+	}
+	p := byName[pickPrimary(usable, s.preferredPrimary, cur)]
+	if p == s.primary {
+		return
+	}
+	if p != nil {
+		log.Printf("ntw: windows now on output %s", C.GoString(p.wlr.name))
+		// A window pinned there joins the tabs.
+		s.unpin(p)
+	}
+	s.primary = p
+	s.arrange()
+}
+
+// enableOutputs applies "output NAME|* enable|disable". A disabled
+// output is turned off and taken out of the layout, so the pointer does
+// not wander onto it. Disabling every usable output is refused: the
+// screen would go dark with no way back but a VT switch.
+func (s *Server) enableOutputs(c outputCommand) error {
+	on := *c.enable
+	var targets []*output
+	usable := 0
+	for _, o := range s.outputs {
+		if c.matches(C.GoString(o.wlr.name)) {
+			targets = append(targets, o)
+		} else if !o.disabled {
+			usable++
+		}
+	}
+	if len(targets) == 0 {
+		return fmt.Errorf("no output named %q", c.target)
+	}
+	if !on && usable == 0 {
+		return fmt.Errorf("refusing to disable every output")
+	}
+	for _, o := range targets {
+		if o.disabled == !on {
+			continue
+		}
+		o.disabled = !on
+		if on {
+			if err := s.applyOutput(o, true, 0); err != nil {
+				return err
+			}
+			o.lo = C.wlr_output_layout_add_auto(s.layout, o.wlr)
+			C.wlr_scene_output_layout_add_output(s.sceneLayout, o.lo, o.scene)
+			s.outputChanged(o)
+		} else {
+			s.unpin(o)
+			C.wlr_output_layout_remove(s.layout, o.wlr)
+			o.lo = nil
+			if err := s.applyOutput(o, false, 0); err != nil {
+				return err
+			}
+		}
+	}
+	s.updatePrimary()
+	return nil
 }
 
 // Tools such as wlopm turn outputs off and on through

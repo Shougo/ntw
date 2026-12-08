@@ -77,8 +77,10 @@ type Server struct {
 
 	// outputScales are the scales "output NAME scale" set, by output
 	// name or "*", applied again to outputs plugged in later.
-	outputScales   map[string]float64
-	setOutputPower *listener
+	outputScales map[string]float64
+	// preferredPrimary is the output "output NAME primary" chose.
+	preferredPrimary string
+	setOutputPower   *listener
 
 	views map[*C.struct_wlr_xdg_toplevel]*xdgView
 
@@ -146,6 +148,14 @@ type output struct {
 	dtor  *listener
 
 	layers []*layerSurface
+	// scene is the output's scene output, kept to put it back in the
+	// layout after "output NAME disable".
+	scene *C.struct_wlr_scene_output
+	// disabled: "output NAME disable" took it out of use.
+	disabled bool
+	// pinned is a window shown fullscreen on this output, apart from the
+	// tabs on the primary output (wl-mirror's --fullscreen-output).
+	pinned View
 	// lockBg covers the output while the session is locked.
 	lockBg *C.struct_wlr_scene_rect
 	// usable is the area layer surfaces with an exclusive zone (a panel)
@@ -471,8 +481,8 @@ func (s *Server) handleNewOutput(wlrOutput *C.struct_wlr_output) {
 	s.outputs[wlrOutput] = o
 
 	o.lo = C.wlr_output_layout_add_auto(s.layout, wlrOutput)
-	sceneOutput := C.wlr_scene_output_create(s.scene, wlrOutput)
-	C.wlr_scene_output_layout_add_output(s.sceneLayout, o.lo, sceneOutput)
+	o.scene = C.wlr_scene_output_create(s.scene, wlrOutput)
+	C.wlr_scene_output_layout_add_output(s.sceneLayout, o.lo, o.scene)
 
 	o.bg = C.wlr_scene_rect_create(&s.scene.tree, 0, 0, &background[0])
 	// Keep the background below the windows created before this output.
@@ -486,12 +496,9 @@ func (s *Server) handleNewOutput(wlrOutput *C.struct_wlr_output) {
 		C.wlr_xcursor_manager_load(s.cursor.xcmgr, wlrOutput.scale)
 	}
 
-	if s.primary == nil {
-		s.primary = o
-		s.arrange()
-	}
-
 	log.Printf("ntw: output %s added", C.GoString(wlrOutput.name))
+	// The new output may be the one chosen for the tabs.
+	s.updatePrimary()
 }
 
 // usableBox is the part of the output that layer surfaces with an
@@ -505,6 +512,9 @@ func (o *output) usableBox() (x, y, w, h int) {
 
 // box returns the output's position in the layout and its size.
 func (o *output) box() (x, y, w, h int) {
+	if o.lo == nil { // disabled: not in the layout
+		return 0, 0, 0, 0
+	}
 	var cw, ch C.int
 	C.wlr_output_effective_resolution(o.wlr, &cw, &ch)
 	return int(o.lo.x), int(o.lo.y), int(cw), int(ch)
@@ -547,15 +557,11 @@ func (o *output) handleDestroy() {
 		o.bg = nil
 	}
 	delete(s.outputs, o.wlr)
-
+	s.unpin(o)
 	if s.primary == o {
 		s.primary = nil
-		for _, other := range s.outputs {
-			s.primary = other
-			break
-		}
-		s.arrange()
 	}
+	s.updatePrimary()
 
 	// In a nested session, closing the window destroys the only output.
 	// Quit then, so the window's close button works.
@@ -601,6 +607,9 @@ func (s *Server) arrange() {
 			v.Configure(x, y, w, h)
 		}
 	})
+	for _, o := range s.outputs {
+		s.placePinned(o)
+	}
 	s.showCurrent()
 }
 
@@ -786,6 +795,13 @@ func (s *Server) focusView(v View) {
 
 // removeView is called when a view is unmapped.
 func (s *Server) removeView(v View) {
+	if o := s.pinnedOutput(v); o != nil {
+		o.pinned = nil
+		if s.cursor != nil {
+			s.cursor.cancelGrab(v)
+		}
+		return
+	}
 	found, onCurrent := s.ws.remove(v)
 	if !found {
 		return
