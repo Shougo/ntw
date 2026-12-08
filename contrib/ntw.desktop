@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=ntw
+Comment=Fullscreen windows with tabs
+# The login manager does not read ~/.local/bin; install ntw in a system
+# PATH directory such as /usr/local/bin. systemd-cat sends ntw's log to
+# the journal: journalctl -t ntw (or journalctl --user -t ntw)
+Exec=systemd-cat -t ntw ntw
+Type=Application
+DesktopNames=ntw;wlroots

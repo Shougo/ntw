@@ -61,5 +61,10 @@ c bind XF86AudioLowerVolume spawn 'pactl set-volume @DEFAULT_AUDIO_SINK@ 5%-'
 
 # Start programs only once, not on every reload.
 if [ -z "$NTW_RELOAD" ]; then
+	# Let systemd user services and D-Bus activated programs (portals,
+	# mako) reach this session, as sway's 50-systemd-user.conf does.
+	systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP NTW_SOCK
+	dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP NTW_SOCK
+
 	mako &
 fi

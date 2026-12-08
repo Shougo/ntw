@@ -48,6 +48,13 @@ func main() {
 	// ntw has no XWayland yet. Without this, clients inherit DISPLAY from
 	// the parent session and open their windows there instead.
 	os.Unsetenv("DISPLAY")
+	// Login managers set these from ntw.desktop, but not all do, and a
+	// session started from a TTY has none. xdg-desktop-portal picks its
+	// backends by XDG_CURRENT_DESKTOP: "wlroots" selects
+	// xdg-desktop-portal-wlr for screen sharing. Nested, the parent's
+	// values are kept.
+	setDefaultEnv("XDG_CURRENT_DESKTOP", "ntw:wlroots")
+	setDefaultEnv("XDG_SESSION_TYPE", "wayland")
 	log.Printf("ntw: running on WAYLAND_DISPLAY=%s", sock)
 
 	if err := s.ListenIPC(); err != nil {
@@ -91,4 +98,11 @@ func defaultInitPath() string {
 		dir = filepath.Join(home, ".config")
 	}
 	return filepath.Join(dir, "ntw", "init")
+}
+
+// setDefaultEnv sets key to value unless it is set already.
+func setDefaultEnv(key, value string) {
+	if os.Getenv(key) == "" {
+		os.Setenv(key, value)
+	}
 }
