@@ -104,7 +104,7 @@ func (b *bars) setScale(scale float64) {
 	if b.font == nil || scale <= 0 || scale == b.scale {
 		return
 	}
-	f, err := bar.LoadFont(barFonts, barSizePt, barDPI*scale)
+	f, err := b.font.AtDPI(barDPI * scale)
 	if err != nil {
 		log.Printf("ntw: bar font at scale %g: %v", scale, err)
 		return

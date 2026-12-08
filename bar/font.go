@@ -21,6 +21,10 @@ import (
 // such as ⛁ ⚡ ☻ in a third font.
 type Font struct {
 	faces []face
+	// sfnts and sizePt are kept so that AtDPI can make the faces again
+	// without finding and parsing the font files again.
+	sfnts  []*sfnt.Font
+	sizePt float64
 	// scale is the font's DPI over 96. Paddings and borders, given in
 	// pixels at 96 DPI, are multiplied by it (px), so a bar drawn for a
 	// scaled output keeps its proportions.
@@ -75,12 +79,26 @@ func NewFont(datas [][]byte, indexes []int, sizePt, dpi float64) (*Font, error) 
 	if len(datas) == 0 {
 		return nil, fmt.Errorf("bar: no fonts")
 	}
-	f := &Font{scale: dpi / 96}
+	sfnts := make([]*sfnt.Font, len(datas))
 	for i, data := range datas {
 		sf, err := parse(data, indexes[i])
 		if err != nil {
 			return nil, err
 		}
+		sfnts[i] = sf
+	}
+	return newFont(sfnts, sizePt, dpi)
+}
+
+// AtDPI returns the same fonts at another DPI. It reuses the parsed fonts:
+// no fc-match and no file reads, so following an output's scale is cheap.
+func (f *Font) AtDPI(dpi float64) (*Font, error) {
+	return newFont(f.sfnts, f.sizePt, dpi)
+}
+
+func newFont(sfnts []*sfnt.Font, sizePt, dpi float64) (*Font, error) {
+	f := &Font{sfnts: sfnts, sizePt: sizePt, scale: dpi / 96}
+	for _, sf := range sfnts {
 		fc, err := opentype.NewFace(sf, &opentype.FaceOptions{
 			Size:    sizePt,
 			DPI:     dpi,

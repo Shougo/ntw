@@ -167,3 +167,21 @@ func TestWorkspaceAt(t *testing.T) {
 		t.Error("past the buttons")
 	}
 }
+
+func TestAtDPI(t *testing.T) {
+	f := testFont(t)
+	g, err := f.AtDPI(192)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h1, h2 := Height(f), Height(g); h2 < 2*h1-2 || h2 > 2*h1+2 {
+		t.Errorf("height at 192 DPI = %d, want about twice %d", h2, h1)
+	}
+	if g.px(10) != 20 {
+		t.Errorf("px(10) at 192 DPI = %d, want 20", g.px(10))
+	}
+	// The original is left as it was.
+	if f.px(10) != 10 {
+		t.Errorf("px(10) at 96 DPI = %d, want 10", f.px(10))
+	}
+}
