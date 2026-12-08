@@ -63,6 +63,12 @@ func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
 
 	surf := tl.base.surface
 	v.mapL = listen(&surf.events._map, func(unsafe.Pointer) {
+		// Judge floating again at map, as sway does: toolkits such as
+		// GTK send the minimum and maximum size only after the first
+		// commit.
+		if !v.floating && !v.fullscreen && shouldFloat(v.tl) {
+			v.SetFloating(true, 0, 0)
+		}
 		debugf("map: app_id=%q floating=%v", v.AppID(), v.floating)
 		if v.floating {
 			s.addFloatView(v)
@@ -194,17 +200,20 @@ func (v *xdgView) SetVisible(visible bool) {
 func (v *xdgView) Surface() *C.struct_wlr_surface { return v.tl.base.surface }
 
 // shouldFloat says whether a new window floats instead of becoming a tab,
-// judged at its first commit:
+// judged at its first commit and again at map:
 //
 //   - it has a parent: a dialog of another window (file chooser, preferences);
-//   - its size is fixed (minimum = maximum): it cannot fill the screen;
+//   - its width or height is fixed (minimum = maximum), as zenity's are:
+//     it cannot fill the screen;
 //   - it has neither app_id nor title, like the sway config's
 //     for_window [app_id="^$" title="^$"] rule for splash and helper windows.
+//
+// The first two are sway's own rule (wants_floating in xdg_shell.c).
 func shouldFloat(tl *C.struct_wlr_xdg_toplevel) bool {
 	c := tl.current
 	return tl.parent != nil ||
 		(c.min_width > 0 && c.min_height > 0 &&
-			c.min_width == c.max_width && c.min_height == c.max_height) ||
+			(c.min_width == c.max_width || c.min_height == c.max_height)) ||
 		(tl.app_id == nil || *tl.app_id == 0) && (tl.title == nil || *tl.title == 0)
 }
 
