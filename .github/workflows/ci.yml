@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    # Arch Linux has wlroots 0.20 as a package (wlroots0.20); the tests
+    # and the smoke test then run against the real library.
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install packages
+        run: |
+          pacman -Syu --noconfirm --needed \
+            base-devel git wlroots0.20 wayland libxkbcommon libinput \
+            fontconfig ttf-dejavu foot grim
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: GOEXPERIMENT=cgocheck2 go test ./...
+      - name: Build
+        run: go build && go build ./cmd/ntwctl
+      - name: Smoke test (headless)
+        run: SMOKE_KEEP=smoke-out sh test/smoke.sh
+      - name: Keep the smoke test's log and capture
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke
+          path: smoke-out
+          if-no-files-found: ignore

@@ -1,0 +1,15 @@
+#!/bin/sh
+# init file for test/smoke.sh. It runs inside ntw, so it knows where ntw
+# listens; it writes that down for the test, which runs outside.
+c() { ntwctl "$@" || echo "init: ntwctl $* failed" >&2; }
+
+c set mod alt
+c bind mod+Return spawn foot
+c bind --inhibited mod+Shift+Escape shortcuts-inhibitor toggle
+c rule app_id=^$ title=^$ floating
+c workspace 2 name web
+c bar status-command 'while :; do date; sleep 1; done'
+
+echo "NTW_SOCK=$NTW_SOCK" > "$NTW_SMOKE_ENV.tmp"
+echo "WAYLAND_DISPLAY=$WAYLAND_DISPLAY" >> "$NTW_SMOKE_ENV.tmp"
+mv "$NTW_SMOKE_ENV.tmp" "$NTW_SMOKE_ENV"
