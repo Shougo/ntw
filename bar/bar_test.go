@@ -118,3 +118,22 @@ func TestTextWidthGrows(t *testing.T) {
 		t.Fatalf("widths 1=%d 10=%d", a, b)
 	}
 }
+
+func TestUrgentColors(t *testing.T) {
+	f := testFont(t)
+	img := Render(300, []Tab{{Title: "a", Focused: true}, {Title: "b", Urgent: true}}, f, DefaultStyle)
+	if got, want := img.RGBAAt(299, 1), rgba(DefaultStyle.Urgent.Background); got != want {
+		t.Errorf("urgent tab = %v, want %v", got, want)
+	}
+	// Focused wins over urgent.
+	img = Render(300, []Tab{{Title: "a", Focused: true, Urgent: true}}, f, DefaultStyle)
+	if got, want := img.RGBAAt(299, 1), rgba(DefaultStyle.Focused.Background); got != want {
+		t.Errorf("focused urgent tab = %v, want %v", got, want)
+	}
+
+	st := RenderStatus(400, []Workspace{{Name: "1", Focused: true}, {Name: "2", Urgent: true}}, nil, f, DefaultStatusStyle)
+	w1 := TextWidth("1", f) + 2*buttonPadding + 2
+	if got, want := st.RGBAAt(w1+1+1, 1), rgba(DefaultStatusStyle.Urgent.Background); got != want {
+		t.Errorf("urgent workspace = %v, want %v", got, want)
+	}
+}

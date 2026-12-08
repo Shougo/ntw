@@ -21,6 +21,7 @@ type Colors struct {
 type Style struct {
 	Focused   Colors
 	Unfocused Colors
+	Urgent    Colors
 }
 
 // DefaultStyle is taken from the sway config:
@@ -36,12 +37,19 @@ var DefaultStyle = Style{
 		Background: color.RGBA{0x16, 0x40, 0x4b, 0xff},
 		Text:       color.RGBA{0x2e, 0xcc, 0x71, 0xff},
 	},
+	// The sway config does not set client.urgent; this is sway's default
+	// (#900000 #900000 #ffffff).
+	Urgent: Colors{
+		Background: color.RGBA{0x90, 0x00, 0x00, 0xff},
+		Text:       color.RGBA{0xff, 0xff, 0xff, 0xff},
+	},
 }
 
 // Tab is one entry of the bar.
 type Tab struct {
 	Title   string
 	Focused bool
+	Urgent  bool // the window wants attention
 }
 
 // Height returns the bar height in pixels for f.
@@ -67,8 +75,11 @@ func Render(width int, tabs []Tab, f *Font, st Style) *image.RGBA {
 		x1 := width * (i + 1) / len(tabs)
 		r := image.Rect(x0, 0, x1, h)
 		c := st.Unfocused
-		if t.Focused {
+		switch {
+		case t.Focused:
 			c = st.Focused
+		case t.Urgent:
+			c = st.Urgent
 		}
 		draw.Draw(img, r, image.NewUniform(c.Background), image.Point{}, draw.Src)
 		// Drawing into a sub-image clips the text to the tab.

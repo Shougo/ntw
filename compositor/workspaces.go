@@ -204,6 +204,15 @@ func (w *workspaces[T]) all(f func(T)) {
 	}
 }
 
+// anyOn says whether f holds for a window, tab or floating, on workspace
+// n (1-based).
+func (w *workspaces[T]) anyOn(n int, f func(T) bool) bool {
+	if n < 1 || n > numWorkspaces {
+		return false
+	}
+	return slices.ContainsFunc(w.list[n-1].items, f) || slices.ContainsFunc(w.floats[n-1], f)
+}
+
 // contains says whether v is on any workspace.
 func (w *workspaces[T]) contains(v T) bool {
 	for i := range w.list {

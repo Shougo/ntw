@@ -45,6 +45,11 @@ type View interface {
 	RequestSize(w, h int)
 	BeginResize(edges uint32)
 	EndResize()
+
+	// Urgent reports whether the view wants attention; the bars mark it
+	// until it gets the focus.
+	Urgent() bool
+	SetUrgent(on bool)
 }
 
 // xdgView is an xdg-shell toplevel.
@@ -68,6 +73,7 @@ type xdgView struct {
 	// resizeStart is the box when a resize began, nil otherwise.
 	resizeStart *box
 	resizeEdges uint32
+	urgent      bool
 
 	reqMove, reqResize *listener
 
@@ -410,6 +416,9 @@ func (v *xdgView) colorBorder() {
 		}
 	}
 }
+
+func (v *xdgView) Urgent() bool      { return v.urgent }
+func (v *xdgView) SetUrgent(on bool) { v.urgent = on }
 
 func (v *xdgView) Raise() { C.wlr_scene_node_raise_to_top(&v.tree.node) }
 

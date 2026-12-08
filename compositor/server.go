@@ -98,6 +98,7 @@ type Server struct {
 	newLayer      *listener
 	reqActivate   *listener
 
+	ringBell           *listener
 	newVirtualKeyboard *listener
 	newVirtualPointer  *listener
 
@@ -219,6 +220,7 @@ func NewServer() (*Server, error) {
 	s.initVirtualInput()
 	s.initCapture()
 	s.initIME()
+	s.initBell()
 
 	seatName := C.CString("seat0")
 	s.seat = C.wlr_seat_create(s.display, seatName)
@@ -334,6 +336,7 @@ func (s *Server) Destroy() {
 	s.newVirtualKeyboard.remove()
 	s.newVirtualPointer.remove()
 	s.ime.destroy()
+	s.ringBell.remove()
 	s.cursor.destroy()
 	// Output destroy handlers run later (from wlr_backend_destroy) and
 	// call arrange; it must not touch the destroyed cursor.
@@ -594,6 +597,8 @@ func (s *Server) focus(v View) {
 		return
 	}
 	v.Activate(true)
+	// Attention given.
+	v.SetUrgent(false)
 	s.refocusKeyboard()
 }
 
@@ -643,6 +648,17 @@ func (s *Server) floatAt(lx, ly int) (View, uint32) {
 		}
 	}
 	return nil, 0
+}
+
+// markUrgent marks v as wanting attention, unless it has the focus
+// already, as sway does.
+func (s *Server) markUrgent(v View) {
+	if v == s.focused || v.Urgent() {
+		return
+	}
+	debugf("urgent: app_id=%q", v.AppID())
+	v.SetUrgent(true)
+	s.updateBar()
 }
 
 // modPressed says whether mod is held on the keyboard last used.

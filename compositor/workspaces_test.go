@@ -204,3 +204,14 @@ func TestSetFloatingAndMove(t *testing.T) {
 		t.Fatalf("focusWindow(a): workspace %d", w.number())
 	}
 }
+
+func TestAnyOn(t *testing.T) {
+	var w workspaces[string]
+	w.add("tab")
+	w.switchTo(2)
+	w.addFloat("bell")
+	is := func(name string) func(string) bool { return func(v string) bool { return v == name } }
+	if !w.anyOn(1, is("tab")) || !w.anyOn(2, is("bell")) || w.anyOn(1, is("bell")) || w.anyOn(11, is("tab")) {
+		t.Error("anyOn")
+	}
+}

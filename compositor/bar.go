@@ -113,13 +113,14 @@ func (s *Server) updateBar() {
 		if title == "" {
 			title = v.AppID()
 		}
-		tabs[i] = bar.Tab{Title: title, Focused: v == cur}
+		tabs[i] = bar.Tab{Title: title, Focused: v == cur, Urgent: v.Urgent()}
 	}
 	showImage(b.top, bar.Render(w, tabs, b.font, bar.DefaultStyle), x, y)
 
 	var wss []bar.Workspace
 	for _, n := range s.ws.nonEmpty() {
-		wss = append(wss, bar.Workspace{Name: strconv.Itoa(n), Focused: n == s.ws.number()})
+		wss = append(wss, bar.Workspace{Name: strconv.Itoa(n), Focused: n == s.ws.number(),
+			Urgent: s.ws.anyOn(n, View.Urgent)})
 	}
 	if !b.bottomShown() {
 		C.wlr_scene_node_set_enabled(&b.bottom.node, false)

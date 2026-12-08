@@ -16,12 +16,14 @@ import (
 //	separator          #666666
 //	focused_workspace  #4c7899 #285577 #ffffff
 //	inactive_workspace #333333 #222222 #888888
+//	urgent_workspace   #2f343a #900000 #ffffff
 type StatusStyle struct {
 	Background color.Color
 	Statusline color.Color // status text without a color of its own
 	Separator  color.Color
 	Focused    WorkspaceColors
 	Inactive   WorkspaceColors
+	Urgent     WorkspaceColors
 }
 
 // WorkspaceColors are the colors of one workspace button.
@@ -43,12 +45,18 @@ var DefaultStatusStyle = StatusStyle{
 		Background: color.RGBA{0x22, 0x22, 0x22, 0xff},
 		Text:       color.RGBA{0x88, 0x88, 0x88, 0xff},
 	},
+	Urgent: WorkspaceColors{
+		Border:     color.RGBA{0x2f, 0x34, 0x3a, 0xff},
+		Background: color.RGBA{0x90, 0x00, 0x00, 0xff},
+		Text:       color.RGBA{0xff, 0xff, 0xff, 0xff},
+	},
 }
 
 // Workspace is one button on the bottom bar.
 type Workspace struct {
 	Name    string
 	Focused bool
+	Urgent  bool // a window on it wants attention
 }
 
 // buttonPadding is the space left and right of a workspace name, inside its
@@ -72,8 +80,11 @@ func RenderStatus(width int, wss []Workspace, blocks []Block, f *Font, st Status
 	x := 0
 	for _, ws := range wss {
 		c := st.Inactive
-		if ws.Focused {
+		switch {
+		case ws.Focused:
 			c = st.Focused
+		case ws.Urgent:
+			c = st.Urgent
 		}
 		w := TextWidth(ws.Name, f) + 2*buttonPadding + 2 // 2: the border
 		r := image.Rect(x, 0, x+w, h).Intersect(img.Bounds())
