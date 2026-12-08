@@ -74,6 +74,7 @@ type xdgView struct {
 	resizeStart *box
 	resizeEdges uint32
 	urgent      bool
+	area        box // a tab's area, from the last Configure
 
 	reqMove, reqResize *listener
 
@@ -166,6 +167,7 @@ func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
 	v.reqMove = listen(&tl.events.request_move, func(unsafe.Pointer) {
 		if v.floating && s.cursor != nil {
 			s.focusView(v)
+			s.cursor.grabButton = 0 // the client's own button press
 			s.cursor.beginMove(v)
 		}
 	})
@@ -173,6 +175,7 @@ func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
 		ev := (*C.struct_wlr_xdg_toplevel_resize_event)(data)
 		if v.floating && s.cursor != nil && ev.edges != 0 {
 			s.focusView(v)
+			s.cursor.grabButton = 0
 			s.cursor.beginResize(v, uint32(ev.edges))
 		}
 	})
@@ -184,6 +187,10 @@ func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
 
 func (v *xdgView) handleCommit() {
 	if !v.tl.base.initial_commit {
+		// A tab smaller than its area stays centered as its size changes.
+		if !v.floating && v.area.w > 0 {
+			v.centerInArea()
+		}
 		// A floating window that changed its size gets new borders, and
 		// is centered again unless the user placed it.
 		if v.floating && bool(v.tl.base.surface.mapped) {
@@ -250,10 +257,25 @@ func (v *xdgView) AppID() string { return C.GoString(v.tl.app_id) }
 func (v *xdgView) Close()        { C.wlr_xdg_toplevel_send_close(v.tl) }
 
 func (v *xdgView) Configure(x, y, w, h int) {
-	C.wlr_scene_node_set_position(&v.tree.node, C.int(x), C.int(y))
+	v.area = box{x, y, w, h}
+	v.centerInArea()
 	if v.tl.base.initialized {
 		C.wlr_xdg_toplevel_set_size(v.tl, C.int32_t(w), C.int32_t(h))
 	}
+}
+
+// centerInArea places a tab in its area. A window that stays smaller than
+// the area, such as a fixed-size dialog made a tab, is centered in it, as
+// sway does; one that fills it is at its top-left corner.
+func (v *xdgView) centerInArea() {
+	a := v.area
+	g := v.tl.base.geometry
+	x := a.x + max(0, (a.w-int(g.width))/2)
+	y := a.y + max(0, (a.h-int(g.height))/2)
+	if g.width == 0 || g.height == 0 {
+		x, y = a.x, a.y
+	}
+	C.wlr_scene_node_set_position(&v.tree.node, C.int(x), C.int(y))
 }
 
 func (v *xdgView) Activate(active bool) {
@@ -459,8 +481,8 @@ func (v *xdgView) SetFullscreen(on bool) {
 // xdgPopup is a menu or tooltip. It is drawn in its parent's scene tree, so
 // it shows and hides together with the parent view.
 type xdgPopup struct {
-	p                 *C.struct_wlr_xdg_popup
-	commitL, destroyL *listener
+	p                              *C.struct_wlr_xdg_popup
+	commitL, repositionL, destroyL *listener
 }
 
 func newXDGPopup(s *Server, p *C.struct_wlr_xdg_popup) {
@@ -486,8 +508,14 @@ func newXDGPopup(s *Server, p *C.struct_wlr_xdg_popup) {
 			C.wlr_xdg_surface_schedule_configure(pp.p.base)
 		}
 	})
+	// GTK moves its menus after they appear (xdg_popup.reposition); the
+	// new position must be kept on screen too.
+	pp.repositionL = listen(&p.events.reposition, func(unsafe.Pointer) {
+		s.unconstrainPopup(pp.p)
+	})
 	pp.destroyL = listen(&p.events.destroy, func(unsafe.Pointer) {
 		pp.commitL.remove()
+		pp.repositionL.remove()
 		pp.destroyL.remove()
 	})
 }

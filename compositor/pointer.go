@@ -27,6 +27,7 @@ type cursor struct {
 	grabX, grabY float64 // pointer position when it began
 	grabBox      box     // the view's box when it began
 	grabEdges    uint32
+	grabButton   uint32 // the button that started it; 0: any (a client's request)
 
 	motion, motionAbs, button, axis, frame *listener
 	reqCursor, focusChange                 *listener
@@ -67,9 +68,12 @@ func newCursor(s *Server) *cursor {
 		ev := (*C.struct_wlr_pointer_button_event)(data)
 		if ev.state != C.WL_POINTER_BUTTON_STATE_PRESSED {
 			if c.mode != grabNone {
-				// The window lost the pointer when the grab began; it
-				// gets no release.
-				c.endGrab()
+				// Only the button that started the grab ends it. The
+				// window lost the pointer when the grab began; it gets
+				// no release either way.
+				if c.grabButton == 0 || c.grabButton == uint32(ev.button) {
+					c.endGrab()
+				}
 				return
 			}
 			C.wlr_seat_pointer_notify_button(s.seat, ev.time_msec, ev.button, ev.state)
@@ -154,6 +158,7 @@ func (c *cursor) startGrab(button uint32) bool {
 	if v == nil {
 		return false
 	}
+	c.grabButton = button
 	switch {
 	case s.modPressed() && button == btnLeft:
 		s.focusView(v)

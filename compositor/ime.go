@@ -140,15 +140,20 @@ func (t *textInput) focus(surf *C.struct_wlr_surface) {
 
 // setFocus moves the text input focus to surf's application.
 func (r *imeRelay) setFocus(surf *C.struct_wlr_surface) {
+	deactivate := false
 	for _, t := range r.textInputs {
 		t.pending = nil
 		if t.ti.focused_surface != nil && t.ti.focused_surface != surf {
-			if bool(t.ti.current_enabled) && r.im != nil {
-				C.wlr_input_method_v2_send_deactivate(r.im)
-				C.wlr_input_method_v2_send_done(r.im)
+			if bool(t.ti.current_enabled) {
+				deactivate = true
 			}
 			C.wlr_text_input_v3_send_leave(t.ti)
 		}
+	}
+	// One deactivate however many text inputs lost the focus.
+	if deactivate && r.im != nil {
+		C.wlr_input_method_v2_send_deactivate(r.im)
+		C.wlr_input_method_v2_send_done(r.im)
 	}
 	if surf == nil {
 		r.placePopups()

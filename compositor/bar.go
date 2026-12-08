@@ -117,7 +117,13 @@ func (s *Server) updateBar() {
 		}
 		tabs[i] = bar.Tab{Title: title, Focused: v == cur, Urgent: v.Urgent()}
 	}
-	showImage(b.top, bar.Render(w, tabs, b.font, bar.DefaultStyle), x, y)
+	// No tabs, no tab bar: an empty workspace shows the wallpaper, as in
+	// sway.
+	if len(tabs) == 0 {
+		C.wlr_scene_node_set_enabled(&b.top.node, false)
+	} else {
+		showImage(b.top, bar.Render(w, tabs, b.font, bar.DefaultStyle), x, y)
+	}
 
 	wss, _ := s.barWorkspaces()
 	if !b.bottomShown() {
@@ -201,7 +207,7 @@ func (s *Server) barTargetAt(lx, ly int) (barTarget, bool) {
 		return barTarget{}, false
 	}
 	switch {
-	case ly >= y && ly < y+b.height:
+	case ly >= y && ly < y+b.height && len(s.ws.current().items) > 0:
 		if i := bar.TabAt(w, len(s.ws.current().items), lx-x); i >= 0 {
 			return barTarget{tab: i + 1}, true
 		}
