@@ -69,16 +69,20 @@ func (s *Server) setXKB(n xkbNames) error {
 	}
 	C.xkb_keymap_unref(keymap)
 	s.xkb = n
-	for kb := range s.keyboards {
-		s.applyKeyboard(kb)
+	for kb, k := range s.keyboards {
+		if !k.virtual {
+			s.applyKeyboard(kb)
+		}
 	}
 	return nil
 }
 
 func (s *Server) setRepeat(r repeat) {
 	s.repeat = r
-	for kb := range s.keyboards {
-		C.wlr_keyboard_set_repeat_info(kb, C.int32_t(r.rate), C.int32_t(r.delay))
+	for kb, k := range s.keyboards {
+		if !k.virtual {
+			C.wlr_keyboard_set_repeat_info(kb, C.int32_t(r.rate), C.int32_t(r.delay))
+		}
 	}
 }
 

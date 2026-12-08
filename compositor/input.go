@@ -12,6 +12,9 @@ type keyboard struct {
 	s                       *Server
 	kb                      *C.struct_wlr_keyboard
 	modifiers, key, destroy *listener
+	// virtual: made by a client through virtual-keyboard (wtype, an IME,
+	// a remote desktop). It brings its own keymap, which ntw keeps.
+	virtual bool
 }
 
 func (s *Server) handleNewInput(dev *C.struct_wlr_input_device) {
@@ -44,9 +47,11 @@ func (s *Server) handleNewInput(dev *C.struct_wlr_input_device) {
 
 func (s *Server) addKeyboard(dev *C.struct_wlr_input_device) {
 	kb := C.wlr_keyboard_from_input_device(dev)
-	s.applyKeyboard(kb)
+	k := &keyboard{s: s, kb: kb, virtual: C.wlr_input_device_get_virtual_keyboard(dev) != nil}
+	if !k.virtual {
+		s.applyKeyboard(kb)
+	}
 
-	k := &keyboard{s: s, kb: kb}
 	k.modifiers = listen(&kb.events.modifiers, func(unsafe.Pointer) {
 		C.wlr_seat_set_keyboard(s.seat, k.kb)
 		C.wlr_seat_keyboard_notify_modifiers(s.seat, &k.kb.modifiers)
