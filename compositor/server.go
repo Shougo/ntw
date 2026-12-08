@@ -70,8 +70,9 @@ type Server struct {
 	locked        bool
 	lockAbandoned bool
 
-	ime  *imeRelay
-	idle *idle
+	ime         *imeRelay
+	idle        *idle
+	constraints *pointerConstraints
 
 	// outputScales are the scales "output NAME scale" set, by output
 	// name or "*", applied again to outputs plugged in later.
@@ -288,6 +289,7 @@ func NewServer() (*Server, error) {
 	s.initDragHover()
 	s.initIdle()
 	s.initOutputPower()
+	s.initPointerConstraints()
 	s.newInput = listen(&s.backend.events.new_input, func(data unsafe.Pointer) {
 		s.handleNewInput((*C.struct_wlr_input_device)(data))
 	})
@@ -387,6 +389,7 @@ func (s *Server) Destroy() {
 	s.destroyDragHover()
 	s.idle.destroy()
 	s.setOutputPower.remove()
+	s.constraints.destroy()
 	s.startDrag.remove()
 	if s.lock != nil {
 		s.lock.finish()

@@ -57,13 +57,20 @@ func newCursor(s *Server) *cursor {
 	c.motion = listen(&c.wlr.events.motion, func(data unsafe.Pointer) {
 		s.activity()
 		ev := (*C.struct_wlr_pointer_motion_event)(data)
-		C.wlr_cursor_move(c.wlr, &ev.pointer.base, ev.delta_x, ev.delta_y)
+		s.constraints.sendRelative(ev)
+		dx, dy := s.constraints.constrain(float64(ev.delta_x), float64(ev.delta_y))
+		C.wlr_cursor_move(c.wlr, &ev.pointer.base, C.double(dx), C.double(dy))
 		c.pointerMoved(ev.time_msec)
 	})
 	c.motionAbs = listen(&c.wlr.events.motion_absolute, func(data unsafe.Pointer) {
 		s.activity()
 		ev := (*C.struct_wlr_pointer_motion_absolute_event)(data)
-		C.wlr_cursor_warp_absolute(c.wlr, &ev.pointer.base, ev.x, ev.y)
+		// Absolute devices (a tablet, the nested backend's pointer) are
+		// constrained by the movement they make.
+		var lx, ly C.double
+		C.wlr_cursor_absolute_to_layout_coords(c.wlr, &ev.pointer.base, ev.x, ev.y, &lx, &ly)
+		dx, dy := s.constraints.constrain(float64(lx-c.wlr.x), float64(ly-c.wlr.y))
+		C.wlr_cursor_move(c.wlr, &ev.pointer.base, C.double(dx), C.double(dy))
 		c.pointerMoved(ev.time_msec)
 	})
 	c.button = listen(&c.wlr.events.button, func(data unsafe.Pointer) {
