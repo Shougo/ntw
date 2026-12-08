@@ -11,6 +11,7 @@ import (
 	"log"
 	"math"
 	"runtime/cgo"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -37,6 +38,10 @@ type bars struct {
 
 	mode barMode // of the bottom bar
 	peek bool    // mod is held: a hidden bottom bar is shown
+
+	// What the images now on top and bottom were drawn from. A bar is
+	// drawn again only when this changes; otherwise it is only moved.
+	topDrawn, bottomDrawn barContent
 }
 
 // barMode says how the bottom bar is shown, as sway's "bar mode" does.
@@ -156,16 +161,24 @@ func (s *Server) updateBar() {
 	if len(tabs) == 0 {
 		C.wlr_scene_node_set_enabled(&b.top.node, false)
 	} else {
-		showImage(b.top, bar.Render(b.px(w), tabs, b.font, bar.DefaultStyle), x, y, w, b.height)
+		c := barContent{w: b.px(w), font: b.font, tabs: tabs}
+		if !b.topDrawn.equal(c) && setImage(b.top, bar.Render(c.w, tabs, b.font, bar.DefaultStyle)) {
+			b.topDrawn = c
+		}
+		placeImage(b.top, x, y, w, b.height)
 	}
 
-	wss, _ := s.barWorkspaces()
 	if !b.bottomShown() {
 		C.wlr_scene_node_set_enabled(&b.bottom.node, false)
 		return
 	}
-	showImage(b.bottom, bar.RenderStatus(b.px(w), wss, s.statusBlocks, b.font, bar.DefaultStatusStyle),
-		x, y+h-b.height, w, b.height)
+	wss, _ := s.barWorkspaces()
+	c := barContent{w: b.px(w), font: b.font, wss: wss, blocks: slices.Clone(s.statusBlocks)}
+	if !b.bottomDrawn.equal(c) &&
+		setImage(b.bottom, bar.RenderStatus(c.w, wss, c.blocks, b.font, bar.DefaultStatusStyle)) {
+		b.bottomDrawn = c
+	}
+	placeImage(b.bottom, x, y+h-b.height, w, b.height)
 }
 
 // setBarMode applies "bar mode NAME". Windows are resized when the bottom
@@ -325,23 +338,27 @@ func workspaceLabel(n int, name string) string {
 	return strconv.Itoa(n) + ":" + name
 }
 
-// showImage puts img on node at (x, y) in the layout.
-// showImage puts img on node with its top-left corner at (x, y) in the
-// layout, shown w×h logical pixels large (the image may have more pixels
-// on a scaled output).
-func showImage(node *C.struct_wlr_scene_buffer, img *image.RGBA, x, y, w, h int) {
+// setImage gives node a copy of img's pixels. It reports whether the
+// buffer could be made.
+func setImage(node *C.struct_wlr_scene_buffer, img *image.RGBA) bool {
 	// The buffer owns a C copy of the pixels; the scene takes its own
 	// reference, so drop ours right away.
 	size := img.Bounds().Size()
 	buf := C.ntw_pixbuf_create(C.int(size.X), C.int(size.Y), C.size_t(img.Stride),
 		C.CBytes(img.Pix))
 	if buf == nil {
-		return
+		return false
 	}
 	C.wlr_scene_buffer_set_buffer(node, buf)
 	C.wlr_buffer_drop(buf)
-	C.wlr_scene_buffer_set_dest_size(node, C.int(w), C.int(h))
+	return true
+}
 
+// placeImage shows node with its top-left corner at (x, y) in the layout,
+// w×h logical pixels large (the image may have more pixels on a scaled
+// output).
+func placeImage(node *C.struct_wlr_scene_buffer, x, y, w, h int) {
+	C.wlr_scene_buffer_set_dest_size(node, C.int(w), C.int(h))
 	C.wlr_scene_node_set_position(&node.node, C.int(x), C.int(y))
 	C.wlr_scene_node_set_enabled(&node.node, true)
 }
