@@ -20,7 +20,7 @@ type shortcutsInhibit struct {
 	s          *Server
 	inhibitors []*shortcutsInhibitor
 
-	newInhibitor, focusChange *listener
+	sigs listeners
 }
 
 type shortcutsInhibitor struct {
@@ -35,7 +35,7 @@ func (s *Server) initShortcutsInhibit() {
 	si := &shortcutsInhibit{s: s}
 	s.shortcuts = si
 	mgr := C.wlr_keyboard_shortcuts_inhibit_v1_create(s.display)
-	si.newInhibitor = listen(&mgr.events.new_inhibitor, func(data unsafe.Pointer) {
+	si.sigs.on(&mgr.events.new_inhibitor, func(data unsafe.Pointer) {
 		in := &shortcutsInhibitor{i: (*C.struct_wlr_keyboard_shortcuts_inhibitor_v1)(data)}
 		si.inhibitors = append(si.inhibitors, in)
 		in.destroy = listen(&in.i.events.destroy, func(unsafe.Pointer) {
@@ -45,14 +45,13 @@ func (s *Server) initShortcutsInhibit() {
 		})
 		si.update()
 	})
-	si.focusChange = listen(&s.seat.keyboard_state.events.focus_change, func(unsafe.Pointer) {
+	si.sigs.on(&s.seat.keyboard_state.events.focus_change, func(unsafe.Pointer) {
 		si.update()
 	})
 }
 
 func (si *shortcutsInhibit) destroy() {
-	si.newInhibitor.remove()
-	si.focusChange.remove()
+	si.sigs.removeAll()
 	for _, in := range si.inhibitors {
 		in.destroy.remove()
 	}

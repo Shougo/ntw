@@ -14,7 +14,7 @@ import "unsafe"
 // marked urgent instead.
 func (s *Server) initActivation() {
 	a := C.wlr_xdg_activation_v1_create(s.display)
-	s.reqActivate = listen(&a.events.request_activate, func(data unsafe.Pointer) {
+	s.signals.on(&a.events.request_activate, func(data unsafe.Pointer) {
 		ev := (*C.struct_wlr_xdg_activation_v1_request_activate_event)(data)
 		v := s.viewOf(ev.surface)
 		if v == nil || !s.ws.contains(v) {
@@ -34,7 +34,7 @@ func (s *Server) initActivation() {
 // workspace shows on the bar.
 func (s *Server) initBell() {
 	bell := C.wlr_xdg_system_bell_v1_create(s.display, 1)
-	s.ringBell = listen(&bell.events.ring, func(data unsafe.Pointer) {
+	s.signals.on(&bell.events.ring, func(data unsafe.Pointer) {
 		ev := (*C.struct_wlr_xdg_system_bell_v1_ring_event)(data)
 		if v := s.viewOf(ev.surface); v != nil && s.ws.contains(v) {
 			s.markUrgent(v)

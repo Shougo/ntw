@@ -26,9 +26,9 @@ type imeRelay struct {
 	textInputs []*textInput
 	popups     []*imePopup
 
-	newTextInput, newInputMethod, focusChange *listener
-	imCommit, imPopup, imGrab, imDestroy      *listener
-	grabDestroy                               *listener
+	sigs        listeners
+	imSigs      listeners // the input method's; dropped with it
+	grabDestroy *listener
 }
 
 // textInput is one application's text-input-v3 object.
@@ -40,7 +40,7 @@ type textInput struct {
 	// input focus, as in sway.
 	pending *C.struct_wlr_surface
 
-	enable, commit, disable, destroy *listener
+	sigs listeners
 }
 
 // imePopup is the input method's candidate window.
@@ -50,32 +50,30 @@ type imePopup struct {
 	tree  *C.struct_wlr_scene_tree
 	shown bool
 
-	mapL, unmapL, commit, destroy *listener
+	sigs listeners
 }
 
 func (s *Server) initIME() {
 	r := &imeRelay{s: s}
 	s.ime = r
 	tim := C.wlr_text_input_manager_v3_create(s.display)
-	r.newTextInput = listen(&tim.events.new_text_input, func(data unsafe.Pointer) {
+	r.sigs.on(&tim.events.new_text_input, func(data unsafe.Pointer) {
 		r.addTextInput((*C.struct_wlr_text_input_v3)(data))
 	})
 	imm := C.wlr_input_method_manager_v2_create(s.display)
-	r.newInputMethod = listen(&imm.events.new_input_method, func(data unsafe.Pointer) {
+	r.sigs.on(&imm.events.new_input_method, func(data unsafe.Pointer) {
 		r.setInputMethod((*C.struct_wlr_input_method_v2)(data))
 	})
 	// Follow the keyboard focus, whoever moves it (a tab switch, a click,
 	// a layer surface).
-	r.focusChange = listen(&s.seat.keyboard_state.events.focus_change, func(data unsafe.Pointer) {
+	r.sigs.on(&s.seat.keyboard_state.events.focus_change, func(data unsafe.Pointer) {
 		ev := (*C.struct_wlr_seat_keyboard_focus_change_event)(data)
 		r.setFocus(ev.new_surface)
 	})
 }
 
 func (r *imeRelay) destroy() {
-	for _, l := range []*listener{r.newTextInput, r.newInputMethod, r.focusChange} {
-		l.remove()
-	}
+	r.sigs.removeAll()
 	r.dropInputMethod()
 }
 
@@ -87,20 +85,20 @@ func (r *imeRelay) addTextInput(ti *C.struct_wlr_text_input_v3) {
 	t := &textInput{r: r, ti: ti}
 	r.textInputs = append(r.textInputs, t)
 
-	t.enable = listen(&ti.events.enable, func(unsafe.Pointer) {
+	t.sigs.on(&ti.events.enable, func(unsafe.Pointer) {
 		if r.im == nil {
 			return
 		}
 		C.wlr_input_method_v2_send_activate(r.im)
 		r.sendState(t)
 	})
-	t.commit = listen(&ti.events.commit, func(unsafe.Pointer) {
+	t.sigs.on(&ti.events.commit, func(unsafe.Pointer) {
 		if r.im == nil || !bool(t.ti.current_enabled) {
 			return
 		}
 		r.sendState(t)
 	})
-	t.disable = listen(&ti.events.disable, func(unsafe.Pointer) {
+	t.sigs.on(&ti.events.disable, func(unsafe.Pointer) {
 		if r.im == nil {
 			return
 		}
@@ -108,14 +106,12 @@ func (r *imeRelay) addTextInput(ti *C.struct_wlr_text_input_v3) {
 		C.wlr_input_method_v2_send_done(r.im)
 		r.placePopups()
 	})
-	t.destroy = listen(&ti.events.destroy, func(unsafe.Pointer) {
+	t.sigs.on(&ti.events.destroy, func(unsafe.Pointer) {
 		if bool(t.ti.current_enabled) && r.im != nil {
 			C.wlr_input_method_v2_send_deactivate(r.im)
 			C.wlr_input_method_v2_send_done(r.im)
 		}
-		for _, l := range []*listener{t.enable, t.commit, t.disable, t.destroy} {
-			l.remove()
-		}
+		t.sigs.removeAll()
 		r.textInputs = slices.DeleteFunc(r.textInputs, func(x *textInput) bool { return x == t })
 		r.placePopups()
 	})
@@ -208,14 +204,14 @@ func (r *imeRelay) setInputMethod(im *C.struct_wlr_input_method_v2) {
 	}
 	r.im = im
 	debugf("input method connected")
-	r.imCommit = listen(&im.events.commit, func(unsafe.Pointer) { r.handleIMCommit() })
-	r.imPopup = listen(&im.events.new_popup_surface, func(data unsafe.Pointer) {
+	r.imSigs.on(&im.events.commit, func(unsafe.Pointer) { r.handleIMCommit() })
+	r.imSigs.on(&im.events.new_popup_surface, func(data unsafe.Pointer) {
 		r.addPopup((*C.struct_wlr_input_popup_surface_v2)(data))
 	})
-	r.imGrab = listen(&im.events.grab_keyboard, func(data unsafe.Pointer) {
+	r.imSigs.on(&im.events.grab_keyboard, func(data unsafe.Pointer) {
 		r.handleGrab((*C.struct_wlr_input_method_keyboard_grab_v2)(data))
 	})
-	r.imDestroy = listen(&im.events.destroy, func(unsafe.Pointer) {
+	r.imSigs.on(&im.events.destroy, func(unsafe.Pointer) {
 		debugf("input method gone")
 		r.dropInputMethod()
 	})
@@ -234,9 +230,8 @@ func (r *imeRelay) dropInputMethod() {
 	if r.im == nil {
 		return
 	}
-	for _, l := range []*listener{r.imCommit, r.imPopup, r.imGrab, r.imDestroy, r.grabDestroy} {
-		l.remove()
-	}
+	r.imSigs.removeAll()
+	r.grabDestroy.remove()
 	r.im = nil
 	for _, t := range r.textInputs {
 		if surf := t.ti.focused_surface; surf != nil {
@@ -307,13 +302,11 @@ func (r *imeRelay) addPopup(p *C.struct_wlr_input_popup_surface_v2) {
 	C.wlr_scene_node_set_enabled(&ip.tree.node, false)
 	r.popups = append(r.popups, ip)
 
-	ip.mapL = listen(&p.surface.events._map, func(unsafe.Pointer) { r.placePopups() })
-	ip.unmapL = listen(&p.surface.events.unmap, func(unsafe.Pointer) { r.placePopups() })
-	ip.commit = listen(&p.surface.events.commit, func(unsafe.Pointer) { r.placePopups() })
-	ip.destroy = listen(&p.events.destroy, func(unsafe.Pointer) {
-		for _, l := range []*listener{ip.mapL, ip.unmapL, ip.commit, ip.destroy} {
-			l.remove()
-		}
+	ip.sigs.on(&p.surface.events._map, func(unsafe.Pointer) { r.placePopups() })
+	ip.sigs.on(&p.surface.events.unmap, func(unsafe.Pointer) { r.placePopups() })
+	ip.sigs.on(&p.surface.events.commit, func(unsafe.Pointer) { r.placePopups() })
+	ip.sigs.on(&p.events.destroy, func(unsafe.Pointer) {
+		ip.sigs.removeAll()
 		// The scene tree goes away with the surface.
 		r.popups = slices.DeleteFunc(r.popups, func(x *imePopup) bool { return x == ip })
 	})

@@ -11,7 +11,7 @@ import "unsafe"
 // then draws the drag icon under the pointer until the drop. wlroots
 // starts no drag on its own.
 func (s *Server) initDragAndDrop() {
-	s.reqStartDrag = listen(&s.seat.events.request_start_drag, func(data unsafe.Pointer) {
+	s.signals.on(&s.seat.events.request_start_drag, func(data unsafe.Pointer) {
 		ev := (*C.struct_wlr_seat_request_start_drag_event)(data)
 		if C.wlr_seat_validate_pointer_grab_serial(s.seat, ev.origin, ev.serial) {
 			C.wlr_seat_start_pointer_drag(s.seat, ev.drag, ev.serial)
@@ -22,7 +22,7 @@ func (s *Server) initDragAndDrop() {
 			C.wlr_data_source_destroy(ev.drag.source)
 		}
 	})
-	s.startDrag = listen(&s.seat.events.start_drag, func(data unsafe.Pointer) {
+	s.signals.on(&s.seat.events.start_drag, func(data unsafe.Pointer) {
 		drag := (*C.struct_wlr_drag)(data)
 		// A drag that ended without moving afterwards left its target.
 		s.hoverTarget = barTarget{}

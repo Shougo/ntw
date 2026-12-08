@@ -78,7 +78,6 @@ type Server struct {
 	outputScales map[string]float64
 	// preferredPrimary is the output "output NAME primary" chose.
 	preferredPrimary string
-	setOutputPower   *listener
 
 	views map[*C.struct_wlr_xdg_toplevel]*xdgView
 
@@ -116,24 +115,9 @@ type Server struct {
 	ipcSource *C.struct_wl_event_source
 	ipcHandle cgo.Handle
 
-	newOutput    *listener
-	newToplevel  *listener
-	newPopup     *listener
-	newInput     *listener
-	reqSelection *listener
-	reqPrimary   *listener
-
-	newDecoration *listener
-	newLayer      *listener
-	reqActivate   *listener
-
-	ringBell           *listener
-	newLock            *listener
-	reqCursorShape     *listener
-	reqStartDrag       *listener
-	startDrag          *listener
-	newVirtualKeyboard *listener
-	newVirtualPointer  *listener
+	// signals are the listeners on wlroots objects that live as long as
+	// the server; Destroy removes them together.
+	signals listeners
 
 	socket string
 }
@@ -222,29 +206,29 @@ func NewServer() (*Server, error) {
 	C.wlr_scene_node_set_enabled(&s.lockTree.node, false)
 	s.bar = newBars(s)
 
-	s.newOutput = listen(&s.backend.events.new_output, func(data unsafe.Pointer) {
+	s.signals.on(&s.backend.events.new_output, func(data unsafe.Pointer) {
 		s.handleNewOutput((*C.struct_wlr_output)(data))
 	})
 
 	s.xdgShell = C.wlr_xdg_shell_create(s.display, 3)
-	s.newToplevel = listen(&s.xdgShell.events.new_toplevel, func(data unsafe.Pointer) {
+	s.signals.on(&s.xdgShell.events.new_toplevel, func(data unsafe.Pointer) {
 		newXDGView(s, (*C.struct_wlr_xdg_toplevel)(data))
 	})
-	s.newPopup = listen(&s.xdgShell.events.new_popup, func(data unsafe.Pointer) {
+	s.signals.on(&s.xdgShell.events.new_popup, func(data unsafe.Pointer) {
 		newXDGPopup(s, (*C.struct_wlr_xdg_popup)(data))
 	})
 
 	seatName := C.CString("seat0")
 	s.seat = C.wlr_seat_create(s.display, seatName)
 	C.free(unsafe.Pointer(seatName))
-	s.reqSelection = listen(&s.seat.events.request_set_selection, func(data unsafe.Pointer) {
+	s.signals.on(&s.seat.events.request_set_selection, func(data unsafe.Pointer) {
 		ev := (*C.struct_wlr_seat_request_set_selection_event)(data)
 		C.wlr_seat_set_selection(s.seat, ev.source, ev.serial)
 	})
 
 	// Primary selection: select to copy, middle click to paste.
 	C.wlr_primary_selection_v1_device_manager_create(s.display)
-	s.reqPrimary = listen(&s.seat.events.request_set_primary_selection, func(data unsafe.Pointer) {
+	s.signals.on(&s.seat.events.request_set_primary_selection, func(data unsafe.Pointer) {
 		ev := (*C.struct_wlr_seat_request_set_primary_selection_event)(data)
 		C.wlr_seat_set_primary_selection(s.seat, ev.source, ev.serial)
 	})
@@ -274,7 +258,7 @@ func NewServer() (*Server, error) {
 	s.initOutputPower()
 	s.initPointerConstraints()
 	s.initShortcutsInhibit()
-	s.newInput = listen(&s.backend.events.new_input, func(data unsafe.Pointer) {
+	s.signals.on(&s.backend.events.new_input, func(data unsafe.Pointer) {
 		s.handleNewInput((*C.struct_wlr_input_device)(data))
 	})
 
@@ -358,28 +342,13 @@ func (s *Server) Destroy() {
 	// while the seat still exists.
 	C.wl_display_destroy_clients(s.display)
 
-	s.newOutput.remove()
-	s.newToplevel.remove()
-	s.newPopup.remove()
-	s.newInput.remove()
-	s.reqSelection.remove()
-	s.reqPrimary.remove()
-	s.newDecoration.remove()
-	s.newLayer.remove()
-	s.reqActivate.remove()
-	s.newVirtualKeyboard.remove()
-	s.newVirtualPointer.remove()
+	s.signals.removeAll()
+
 	s.ime.destroy()
-	s.ringBell.remove()
-	s.newLock.remove()
-	s.reqCursorShape.remove()
-	s.reqStartDrag.remove()
 	s.destroyDragHover()
 	s.idle.destroy()
-	s.setOutputPower.remove()
 	s.constraints.destroy()
 	s.shortcuts.destroy()
-	s.startDrag.remove()
 	if s.lock != nil {
 		s.lock.finish()
 	}

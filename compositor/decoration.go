@@ -17,7 +17,7 @@ func (s *Server) initDecorations() {
 		C.WLR_SERVER_DECORATION_MANAGER_MODE_SERVER)
 
 	mgr := C.wlr_xdg_decoration_manager_v1_create(s.display)
-	s.newDecoration = listen(&mgr.events.new_toplevel_decoration, func(data unsafe.Pointer) {
+	s.signals.on(&mgr.events.new_toplevel_decoration, func(data unsafe.Pointer) {
 		newDecoration((*C.struct_wlr_xdg_toplevel_decoration_v1)(data))
 	})
 }
@@ -25,26 +25,24 @@ func (s *Server) initDecorations() {
 // decoration answers one window's xdg-decoration object: whatever mode the
 // client asks for, the answer is server side.
 type decoration struct {
-	d                    *C.struct_wlr_xdg_toplevel_decoration_v1
-	requestMode, destroy *listener
-	commit               *listener
+	d      *C.struct_wlr_xdg_toplevel_decoration_v1
+	sigs   listeners
+	commit *listener // removed once the mode is set
 }
 
 func newDecoration(d *C.struct_wlr_xdg_toplevel_decoration_v1) {
 	dec := &decoration{d: d}
-	dec.requestMode = listen(&d.events.request_mode, func(unsafe.Pointer) { dec.set() })
+	dec.sigs.on(&d.events.request_mode, func(unsafe.Pointer) { dec.set() })
 	// A mode may only be sent once the window has had its first commit.
 	// Until then, wait for that commit.
-	dec.commit = listen(&d.toplevel.base.surface.events.commit, func(unsafe.Pointer) {
+	dec.commit = dec.sigs.on(&d.toplevel.base.surface.events.commit, func(unsafe.Pointer) {
 		if dec.d.toplevel.base.initialized {
 			dec.set()
 			dec.commit.remove()
 		}
 	})
-	dec.destroy = listen(&d.events.destroy, func(unsafe.Pointer) {
-		dec.requestMode.remove()
-		dec.commit.remove()
-		dec.destroy.remove()
+	dec.sigs.on(&d.events.destroy, func(unsafe.Pointer) {
+		dec.sigs.removeAll()
 	})
 	dec.set()
 }

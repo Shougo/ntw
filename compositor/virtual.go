@@ -12,12 +12,12 @@ import "unsafe"
 // in sway. A virtual keyboard keeps the keymap its client gives it.
 func (s *Server) initVirtualInput() {
 	kbm := C.wlr_virtual_keyboard_manager_v1_create(s.display)
-	s.newVirtualKeyboard = listen(&kbm.events.new_virtual_keyboard, func(data unsafe.Pointer) {
+	s.signals.on(&kbm.events.new_virtual_keyboard, func(data unsafe.Pointer) {
 		vk := (*C.struct_wlr_virtual_keyboard_v1)(data)
 		s.handleNewInput(&vk.keyboard.base)
 	})
 	pm := C.wlr_virtual_pointer_manager_v1_create(s.display)
-	s.newVirtualPointer = listen(&pm.events.new_virtual_pointer, func(data unsafe.Pointer) {
+	s.signals.on(&pm.events.new_virtual_pointer, func(data unsafe.Pointer) {
 		ev := (*C.struct_wlr_virtual_pointer_v1_new_pointer_event)(data)
 		s.handleNewInput(&ev.new_pointer.pointer.base)
 	})

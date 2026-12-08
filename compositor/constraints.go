@@ -18,7 +18,7 @@ type pointerConstraints struct {
 	active        *C.struct_wlr_pointer_constraint_v1
 	activeDestroy *listener
 
-	newConstraint, focusChange *listener
+	sigs listeners
 }
 
 func (s *Server) initPointerConstraints() {
@@ -28,19 +28,18 @@ func (s *Server) initPointerConstraints() {
 		rel: C.wlr_relative_pointer_manager_v1_create(s.display),
 	}
 	s.constraints = pc
-	pc.newConstraint = listen(&pc.mgr.events.new_constraint, func(unsafe.Pointer) {
+	pc.sigs.on(&pc.mgr.events.new_constraint, func(unsafe.Pointer) {
 		// A constraint applies once its surface has the pointer; it may
 		// have it already.
 		pc.update()
 	})
-	pc.focusChange = listen(&s.seat.pointer_state.events.focus_change, func(unsafe.Pointer) {
+	pc.sigs.on(&s.seat.pointer_state.events.focus_change, func(unsafe.Pointer) {
 		pc.update()
 	})
 }
 
 func (pc *pointerConstraints) destroy() {
-	pc.newConstraint.remove()
-	pc.focusChange.remove()
+	pc.sigs.removeAll()
 	pc.activeDestroy.remove()
 	pc.active = nil
 }

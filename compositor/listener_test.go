@@ -61,3 +61,51 @@ func TestMultipleListeners(t *testing.T) {
 		}
 	}
 }
+
+func TestListenersRemoveAll(t *testing.T) {
+	sig := newTestSignal()
+	defer sig.free()
+
+	var ls listeners
+	n := 0
+	ls.on(sig.c, func(unsafe.Pointer) { n++ })
+	early := ls.on(sig.c, func(unsafe.Pointer) { n += 10 })
+	ls.on(sig.c, func(unsafe.Pointer) { n += 100 })
+	sig.emit(nil)
+	if n != 111 {
+		t.Fatalf("after one emit n = %d, want 111", n)
+	}
+
+	// One taken out early, then the rest together: none is called again,
+	// and removing the early one twice is safe.
+	early.remove()
+	ls.removeAll()
+	sig.emit(nil)
+	if n != 111 {
+		t.Fatalf("after removeAll n = %d, want 111", n)
+	}
+	if len(ls) != 0 {
+		t.Fatalf("set still holds %d listeners", len(ls))
+	}
+	ls.removeAll() // an empty set too
+}
+
+// A listener may empty its own set from its callback, as a destroy
+// handler does.
+func TestListenersRemoveAllFromCallback(t *testing.T) {
+	sig := newTestSignal()
+	defer sig.free()
+
+	var ls listeners
+	n := 0
+	ls.on(sig.c, func(unsafe.Pointer) { n++ })
+	ls.on(sig.c, func(unsafe.Pointer) {
+		n++
+		ls.removeAll()
+	})
+	sig.emit(nil)
+	sig.emit(nil)
+	if n != 2 {
+		t.Fatalf("n = %d, want 2", n)
+	}
+}

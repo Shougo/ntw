@@ -29,8 +29,7 @@ type cursor struct {
 	grabEdges    uint32
 	grabButton   uint32 // the button that started it; 0: any (a client's request)
 
-	motion, motionAbs, button, axis, frame *listener
-	reqCursor, focusChange                 *listener
+	sigs listeners
 }
 
 type grabMode int
@@ -54,7 +53,7 @@ func newCursor(s *Server) *cursor {
 	// nil: the theme named by XCURSOR_THEME, or the default theme.
 	c.xcmgr = C.wlr_xcursor_manager_create(nil, cursorSize)
 
-	c.motion = listen(&c.wlr.events.motion, func(data unsafe.Pointer) {
+	c.sigs.on(&c.wlr.events.motion, func(data unsafe.Pointer) {
 		s.activity()
 		ev := (*C.struct_wlr_pointer_motion_event)(data)
 		s.constraints.sendRelative(ev)
@@ -62,7 +61,7 @@ func newCursor(s *Server) *cursor {
 		C.wlr_cursor_move(c.wlr, &ev.pointer.base, C.double(dx), C.double(dy))
 		c.pointerMoved(ev.time_msec)
 	})
-	c.motionAbs = listen(&c.wlr.events.motion_absolute, func(data unsafe.Pointer) {
+	c.sigs.on(&c.wlr.events.motion_absolute, func(data unsafe.Pointer) {
 		s.activity()
 		ev := (*C.struct_wlr_pointer_motion_absolute_event)(data)
 		// Absolute devices (a tablet, the nested backend's pointer) are
@@ -73,7 +72,7 @@ func newCursor(s *Server) *cursor {
 		C.wlr_cursor_move(c.wlr, &ev.pointer.base, C.double(dx), C.double(dy))
 		c.pointerMoved(ev.time_msec)
 	})
-	c.button = listen(&c.wlr.events.button, func(data unsafe.Pointer) {
+	c.sigs.on(&c.wlr.events.button, func(data unsafe.Pointer) {
 		s.activity()
 		ev := (*C.struct_wlr_pointer_button_event)(data)
 		if ev.state != C.WL_POINTER_BUTTON_STATE_PRESSED {
@@ -103,19 +102,19 @@ func newCursor(s *Server) *cursor {
 		}
 		C.wlr_seat_pointer_notify_button(s.seat, ev.time_msec, ev.button, ev.state)
 	})
-	c.axis = listen(&c.wlr.events.axis, func(data unsafe.Pointer) {
+	c.sigs.on(&c.wlr.events.axis, func(data unsafe.Pointer) {
 		s.activity()
 		ev := (*C.struct_wlr_pointer_axis_event)(data)
 		C.wlr_seat_pointer_notify_axis(s.seat, ev.time_msec, ev.orientation,
 			ev.delta, ev.delta_discrete, ev.source, ev.relative_direction)
 	})
-	c.frame = listen(&c.wlr.events.frame, func(unsafe.Pointer) {
+	c.sigs.on(&c.wlr.events.frame, func(unsafe.Pointer) {
 		C.wlr_seat_pointer_notify_frame(s.seat)
 	})
 
 	// A client may set its own cursor image, but only while it has the
 	// pointer focus.
-	c.reqCursor = listen(&s.seat.events.request_set_cursor, func(data unsafe.Pointer) {
+	c.sigs.on(&s.seat.events.request_set_cursor, func(data unsafe.Pointer) {
 		ev := (*C.struct_wlr_seat_pointer_request_set_cursor_event)(data)
 		if s.seat.pointer_state.focused_client == ev.seat_client && c.mode == grabNone {
 			C.wlr_cursor_set_surface(c.wlr, ev.surface, ev.hotspot_x, ev.hotspot_y)
@@ -124,7 +123,7 @@ func newCursor(s *Server) *cursor {
 	})
 	// When the pointer leaves every surface, nobody sets the image, so
 	// show the default arrow.
-	c.focusChange = listen(&s.seat.pointer_state.events.focus_change, func(data unsafe.Pointer) {
+	c.sigs.on(&s.seat.pointer_state.events.focus_change, func(data unsafe.Pointer) {
 		ev := (*C.struct_wlr_seat_pointer_focus_change_event)(data)
 		if ev.new_surface == nil && c.mode == grabNone && c.image == "" {
 			c.setImage("default")
@@ -136,10 +135,7 @@ func newCursor(s *Server) *cursor {
 
 // destroy must run before the seat and the output layout are destroyed.
 func (c *cursor) destroy() {
-	for _, l := range []*listener{c.motion, c.motionAbs, c.button, c.axis,
-		c.frame, c.reqCursor, c.focusChange} {
-		l.remove()
-	}
+	c.sigs.removeAll()
 	C.wlr_xcursor_manager_destroy(c.xcmgr)
 	C.wlr_cursor_destroy(c.wlr)
 }

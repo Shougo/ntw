@@ -31,12 +31,12 @@ type layerSurface struct {
 	out   *output
 	layer C.enum_zwlr_layer_shell_v1_layer // the tree it is in
 
-	mapL, unmapL, commitL, newPopupL, destroyL *listener
+	sigs listeners
 }
 
 func (s *Server) initLayerShell() {
 	shell := C.wlr_layer_shell_v1_create(s.display, 4)
-	s.newLayer = listen(&shell.events.new_surface, func(data unsafe.Pointer) {
+	s.signals.on(&shell.events.new_surface, func(data unsafe.Pointer) {
 		s.addLayerSurface((*C.struct_wlr_layer_surface_v1)(data))
 	})
 }
@@ -64,21 +64,21 @@ func (s *Server) addLayerSurface(ls *C.struct_wlr_layer_surface_v1) {
 	debugf("layer surface: namespace=%q layer=%d", C.GoString(ls.namespace), l.layer)
 
 	surf := ls.surface
-	l.mapL = listen(&surf.events._map, func(unsafe.Pointer) {
+	l.sigs.on(&surf.events._map, func(unsafe.Pointer) {
 		if l.ls.current.keyboard_interactive != C.ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE {
 			s.focusLayer(l)
 		}
 		s.arrangeLayers(l.out)
 	})
-	l.unmapL = listen(&surf.events.unmap, func(unsafe.Pointer) {
+	l.sigs.on(&surf.events.unmap, func(unsafe.Pointer) {
 		s.unfocusLayer(l)
 		s.arrangeLayers(l.out)
 	})
-	l.commitL = listen(&surf.events.commit, func(unsafe.Pointer) { l.handleCommit() })
-	l.newPopupL = listen(&ls.events.new_popup, func(data unsafe.Pointer) {
+	l.sigs.on(&surf.events.commit, func(unsafe.Pointer) { l.handleCommit() })
+	l.sigs.on(&ls.events.new_popup, func(data unsafe.Pointer) {
 		newXDGPopup(s, (*C.struct_wlr_xdg_popup)(data))
 	})
-	l.destroyL = listen(&ls.events.destroy, func(unsafe.Pointer) { l.handleDestroy() })
+	l.sigs.on(&ls.events.destroy, func(unsafe.Pointer) { l.handleDestroy() })
 }
 
 func (l *layerSurface) handleCommit() {
@@ -100,9 +100,7 @@ func (l *layerSurface) handleCommit() {
 
 func (l *layerSurface) handleDestroy() {
 	s := l.s
-	for _, x := range []*listener{l.mapL, l.unmapL, l.commitL, l.newPopupL, l.destroyL} {
-		x.remove()
-	}
+	l.sigs.removeAll()
 	s.unfocusLayer(l)
 	if o := l.out; o != nil {
 		for i, x := range o.layers {

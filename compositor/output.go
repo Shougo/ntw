@@ -208,7 +208,7 @@ func (s *Server) enableOutputs(c outputCommand) error {
 // wlr-output-power-management, as "output NAME power" does.
 func (s *Server) initOutputPower() {
 	mgr := C.wlr_output_power_manager_v1_create(s.display)
-	s.setOutputPower = listen(&mgr.events.set_mode, func(data unsafe.Pointer) {
+	s.signals.on(&mgr.events.set_mode, func(data unsafe.Pointer) {
 		ev := (*C.struct_wlr_output_power_v1_set_mode_event)(data)
 		o := s.outputs[ev.output]
 		if o == nil {
@@ -225,13 +225,11 @@ func (s *Server) initOutputPower() {
 var background = [4]C.float{0x16 / 255.0, 0x40 / 255.0, 0x4b / 255.0, 1}
 
 type output struct {
-	s     *Server
-	wlr   *C.struct_wlr_output
-	bg    *C.struct_wlr_scene_rect
-	lo    *C.struct_wlr_output_layout_output
-	frame *listener
-	state *listener
-	dtor  *listener
+	s    *Server
+	wlr  *C.struct_wlr_output
+	bg   *C.struct_wlr_scene_rect
+	lo   *C.struct_wlr_output_layout_output
+	sigs listeners
 
 	layers []*layerSurface
 	// scene is the output's scene output, kept to put it back in the
@@ -275,13 +273,13 @@ func (s *Server) handleNewOutput(wlrOutput *C.struct_wlr_output) {
 	}
 
 	o := &output{s: s, wlr: wlrOutput}
-	o.frame = listen(&wlrOutput.events.frame, func(unsafe.Pointer) { o.handleFrame() })
-	o.state = listen(&wlrOutput.events.request_state, func(data unsafe.Pointer) {
+	o.sigs.on(&wlrOutput.events.frame, func(unsafe.Pointer) { o.handleFrame() })
+	o.sigs.on(&wlrOutput.events.request_state, func(data unsafe.Pointer) {
 		ev := (*C.struct_wlr_output_event_request_state)(data)
 		C.wlr_output_commit_state(o.wlr, ev.state)
 		s.outputChanged(o)
 	})
-	o.dtor = listen(&wlrOutput.events.destroy, func(unsafe.Pointer) { o.handleDestroy() })
+	o.sigs.on(&wlrOutput.events.destroy, func(unsafe.Pointer) { o.handleDestroy() })
 	s.outputs[wlrOutput] = o
 
 	o.lo = C.wlr_output_layout_add_auto(s.layout, wlrOutput)
@@ -348,9 +346,7 @@ func (o *output) handleFrame() {
 func (o *output) handleDestroy() {
 	s := o.s
 	log.Printf("ntw: output %s removed", C.GoString(o.wlr.name))
-	o.frame.remove()
-	o.state.remove()
-	o.dtor.remove()
+	o.sigs.removeAll()
 	o.destroyLayers()
 	if o.lockBg != nil {
 		C.wlr_scene_node_destroy(&o.lockBg.node)

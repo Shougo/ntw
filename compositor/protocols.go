@@ -34,7 +34,7 @@ func (s *Server) initProtocols() {
 		C.wlr_gamma_control_manager_v1_create(s.display))
 
 	shapes := C.wlr_cursor_shape_manager_v1_create(s.display, 1)
-	s.reqCursorShape = listen(&shapes.events.request_set_shape, func(data unsafe.Pointer) {
+	s.signals.on(&shapes.events.request_set_shape, func(data unsafe.Pointer) {
 		ev := (*C.struct_wlr_cursor_shape_manager_v1_request_set_shape_event)(data)
 		c := s.cursor
 		// As with a cursor surface: only the client under the pointer,

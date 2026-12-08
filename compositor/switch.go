@@ -53,13 +53,13 @@ func cmdBindSwitch(s *Server, args []string) (string, error) {
 
 // switchDevice is a lid or tablet-mode switch.
 type switchDevice struct {
-	toggle, destroy *listener
+	sigs listeners
 }
 
 func (s *Server) addSwitch(dev *C.struct_wlr_input_device) {
 	sw := C.wlr_switch_from_input_device(dev)
 	d := &switchDevice{}
-	d.toggle = listen(&sw.events.toggle, func(data unsafe.Pointer) {
+	d.sigs.on(&sw.events.toggle, func(data unsafe.Pointer) {
 		ev := (*C.struct_wlr_switch_toggle_event)(data)
 		s.activity()
 		for name, typ := range switchNames {
@@ -80,8 +80,7 @@ func (s *Server) addSwitch(dev *C.struct_wlr_input_device) {
 			}
 		}
 	})
-	d.destroy = listen(&dev.events.destroy, func(unsafe.Pointer) {
-		d.toggle.remove()
-		d.destroy.remove()
+	d.sigs.on(&dev.events.destroy, func(unsafe.Pointer) {
+		d.sigs.removeAll()
 	})
 }

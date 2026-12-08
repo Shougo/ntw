@@ -9,10 +9,9 @@ import (
 )
 
 type keyboard struct {
-	s                       *Server
-	kb                      *C.struct_wlr_keyboard
-	modifiers, key, destroy *listener
-	keymap                  *listener
+	s    *Server
+	kb   *C.struct_wlr_keyboard
+	sigs listeners
 	// virtual: made by a client through virtual-keyboard (wtype, an IME,
 	// a remote desktop). It brings its own keymap, which ntw keeps.
 	// virtualClient is that client.
@@ -97,7 +96,7 @@ func (s *Server) addKeyboard(dev *C.struct_wlr_input_device) {
 		s.applyKeyboard(kb)
 	}
 
-	k.modifiers = listen(&kb.events.modifiers, func(unsafe.Pointer) {
+	k.sigs.on(&kb.events.modifiers, func(unsafe.Pointer) {
 		s.modHeld(uint32(C.wlr_keyboard_get_modifiers(k.kb))&s.mod != 0)
 		// While the input method grabs the keyboard, it gets the
 		// modifiers instead of the application.
@@ -109,14 +108,11 @@ func (s *Server) addKeyboard(dev *C.struct_wlr_input_device) {
 		C.wlr_seat_set_keyboard(s.seat, k.kb)
 		C.wlr_seat_keyboard_notify_modifiers(s.seat, &k.kb.modifiers)
 	})
-	k.key = listen(&kb.events.key, func(data unsafe.Pointer) {
+	k.sigs.on(&kb.events.key, func(data unsafe.Pointer) {
 		k.handleKey((*C.struct_wlr_keyboard_key_event)(data))
 	})
-	k.destroy = listen(&dev.events.destroy, func(unsafe.Pointer) {
-		k.modifiers.remove()
-		k.key.remove()
-		k.keymap.remove()
-		k.destroy.remove()
+	k.sigs.on(&dev.events.destroy, func(unsafe.Pointer) {
+		k.sigs.removeAll()
 		delete(s.keyboards, k.kb)
 		// wlroots drops a destroyed keyboard from the seat; pick another.
 		if C.wlr_seat_get_keyboard(s.seat) == k.kb {
@@ -126,7 +122,7 @@ func (s *Server) addKeyboard(dev *C.struct_wlr_input_device) {
 	})
 	// A virtual keyboard gets its keymap from its client after it is
 	// created; only then can it serve the seat.
-	k.keymap = listen(&kb.events.keymap, func(unsafe.Pointer) { s.keyboardsChanged() })
+	k.sigs.on(&kb.events.keymap, func(unsafe.Pointer) { s.keyboardsChanged() })
 	s.keyboards[kb] = k
 
 	// The newest keyboard serves the seat, as long as it has a keymap: a

@@ -22,7 +22,7 @@ type idle struct {
 	inhibitors []*idleInhibitor
 	inhibited  bool
 
-	newInhibitor *listener
+	sigs listeners
 }
 
 type idleInhibitor struct {
@@ -34,7 +34,7 @@ func (s *Server) initIdle() {
 	d := &idle{s: s, notifier: C.wlr_idle_notifier_v1_create(s.display)}
 	s.idle = d
 	mgr := C.wlr_idle_inhibit_v1_create(s.display)
-	d.newInhibitor = listen(&mgr.events.new_inhibitor, func(data unsafe.Pointer) {
+	d.sigs.on(&mgr.events.new_inhibitor, func(data unsafe.Pointer) {
 		ii := &idleInhibitor{i: (*C.struct_wlr_idle_inhibitor_v1)(data)}
 		d.inhibitors = append(d.inhibitors, ii)
 		ii.destroy = listen(&ii.i.events.destroy, func(unsafe.Pointer) {
@@ -47,7 +47,7 @@ func (s *Server) initIdle() {
 }
 
 func (d *idle) destroy() {
-	d.newInhibitor.remove()
+	d.sigs.removeAll()
 	for _, ii := range d.inhibitors {
 		ii.destroy.remove()
 	}

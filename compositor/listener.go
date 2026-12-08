@@ -49,3 +49,24 @@ func (l *listener) remove() {
 	C.free(unsafe.Pointer(l.c))
 	l.c = nil
 }
+
+// listeners is a set of listeners removed together, for an object whose
+// signals it follows: register with on, remove them all with removeAll.
+// A listener taken out of the set early with its own remove is skipped,
+// as remove is a no-op the second time.
+type listeners []*listener
+
+// on is listen, with the listener added to the set.
+func (ls *listeners) on(sig *C.struct_wl_signal, fn func(data unsafe.Pointer)) *listener {
+	l := listen(sig, fn)
+	*ls = append(*ls, l)
+	return l
+}
+
+// removeAll removes every listener of the set, newest first.
+func (ls *listeners) removeAll() {
+	for i := len(*ls) - 1; i >= 0; i-- {
+		(*ls)[i].remove()
+	}
+	*ls = nil
+}

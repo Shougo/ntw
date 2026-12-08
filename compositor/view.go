@@ -77,11 +77,7 @@ type xdgView struct {
 	area        box // a tab's area, from the last Configure
 	sizeSent    sizeRequest
 
-	reqMove, reqResize *listener
-
-	mapL, unmapL, commitL, destroyL *listener
-	reqMaximize, reqFullscreen      *listener
-	setTitle, setAppID              *listener
+	sigs listeners
 }
 
 func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
@@ -95,7 +91,7 @@ func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
 	C.wlr_scene_node_set_enabled(&v.tree.node, false)
 
 	surf := tl.base.surface
-	v.mapL = listen(&surf.events._map, func(unsafe.Pointer) {
+	v.sigs.on(&surf.events._map, func(unsafe.Pointer) {
 		// Judge floating again at map, as sway does: toolkits such as
 		// GTK send the minimum and maximum size only after the first
 		// commit, and the app_id and title may have arrived since.
@@ -124,12 +120,12 @@ func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
 			s.pin(v, o)
 		}
 	})
-	v.unmapL = listen(&surf.events.unmap, func(unsafe.Pointer) {
+	v.sigs.on(&surf.events.unmap, func(unsafe.Pointer) {
 		debugf("unmap: app_id=%q", v.AppID())
 		s.removeView(v)
 	})
-	v.commitL = listen(&surf.events.commit, func(unsafe.Pointer) { v.handleCommit() })
-	v.destroyL = listen(&tl.events.destroy, func(unsafe.Pointer) { v.handleDestroy() })
+	v.sigs.on(&surf.events.commit, func(unsafe.Pointer) { v.handleCommit() })
+	v.sigs.on(&tl.events.destroy, func(unsafe.Pointer) { v.handleDestroy() })
 
 	// xdg-shell requires a configure in reply to these requests even if
 	// the state does not change. Every window already fills the space
@@ -140,11 +136,11 @@ func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
 			C.wlr_xdg_surface_schedule_configure(v.tl.base)
 		}
 	}
-	v.reqMaximize = listen(&tl.events.request_maximize, reply)
+	v.sigs.on(&tl.events.request_maximize, reply)
 	// A fullscreen request (F11 in a browser, a video player) is granted,
 	// as sway does. Before the first commit the request is only recorded:
 	// handleCommit applies it.
-	v.reqFullscreen = listen(&tl.events.request_fullscreen, func(unsafe.Pointer) {
+	v.sigs.on(&tl.events.request_fullscreen, func(unsafe.Pointer) {
 		if !v.tl.base.initialized {
 			return
 		}
@@ -178,14 +174,14 @@ func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
 
 	// Clients with their own title bars ask to be moved or resized when
 	// it is dragged. Only floating windows can be.
-	v.reqMove = listen(&tl.events.request_move, func(unsafe.Pointer) {
+	v.sigs.on(&tl.events.request_move, func(unsafe.Pointer) {
 		if v.floating && s.cursor != nil {
 			s.focusView(v)
 			s.cursor.grabButton = 0 // the client's own button press
 			s.cursor.beginMove(v)
 		}
 	})
-	v.reqResize = listen(&tl.events.request_resize, func(data unsafe.Pointer) {
+	v.sigs.on(&tl.events.request_resize, func(data unsafe.Pointer) {
 		ev := (*C.struct_wlr_xdg_toplevel_resize_event)(data)
 		if v.floating && s.cursor != nil && ev.edges != 0 {
 			s.focusView(v)
@@ -195,8 +191,8 @@ func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
 	})
 
 	// The bar shows the title (or the app_id when there is no title).
-	v.setTitle = listen(&tl.events.set_title, func(unsafe.Pointer) { s.updateBar() })
-	v.setAppID = listen(&tl.events.set_app_id, func(unsafe.Pointer) { s.updateBar() })
+	v.sigs.on(&tl.events.set_title, func(unsafe.Pointer) { s.updateBar() })
+	v.sigs.on(&tl.events.set_app_id, func(unsafe.Pointer) { s.updateBar() })
 }
 
 func (v *xdgView) handleCommit() {
@@ -252,16 +248,7 @@ func (v *xdgView) handleCommit() {
 
 func (v *xdgView) handleDestroy() {
 	debugf("destroy: app_id=%q", v.AppID())
-	v.mapL.remove()
-	v.unmapL.remove()
-	v.commitL.remove()
-	v.destroyL.remove()
-	v.reqMaximize.remove()
-	v.reqFullscreen.remove()
-	v.reqMove.remove()
-	v.reqResize.remove()
-	v.setTitle.remove()
-	v.setAppID.remove()
+	v.sigs.removeAll()
 	delete(v.s.views, v.tl)
 	// Normally unmap already removed it; this covers a destroy without
 	// unmap.
@@ -505,8 +492,8 @@ func (v *xdgView) SetFullscreen(on bool) {
 // xdgPopup is a menu or tooltip. It is drawn in its parent's scene tree, so
 // it shows and hides together with the parent view.
 type xdgPopup struct {
-	p                              *C.struct_wlr_xdg_popup
-	commitL, repositionL, destroyL *listener
+	p    *C.struct_wlr_xdg_popup
+	sigs listeners
 }
 
 func newXDGPopup(s *Server, p *C.struct_wlr_xdg_popup) {
@@ -526,7 +513,7 @@ func newXDGPopup(s *Server, p *C.struct_wlr_xdg_popup) {
 	p.base.data = unsafe.Pointer(C.wlr_scene_xdg_surface_create(parentTree, p.base))
 
 	pp := &xdgPopup{p: p}
-	pp.commitL = listen(&p.base.surface.events.commit, func(unsafe.Pointer) {
+	pp.sigs.on(&p.base.surface.events.commit, func(unsafe.Pointer) {
 		if pp.p.base.initial_commit {
 			s.unconstrainPopup(pp.p)
 			C.wlr_xdg_surface_schedule_configure(pp.p.base)
@@ -534,13 +521,11 @@ func newXDGPopup(s *Server, p *C.struct_wlr_xdg_popup) {
 	})
 	// GTK moves its menus after they appear (xdg_popup.reposition); the
 	// new position must be kept on screen too.
-	pp.repositionL = listen(&p.events.reposition, func(unsafe.Pointer) {
+	pp.sigs.on(&p.events.reposition, func(unsafe.Pointer) {
 		s.unconstrainPopup(pp.p)
 	})
-	pp.destroyL = listen(&p.events.destroy, func(unsafe.Pointer) {
-		pp.commitL.remove()
-		pp.repositionL.remove()
-		pp.destroyL.remove()
+	pp.sigs.on(&p.events.destroy, func(unsafe.Pointer) {
+		pp.sigs.removeAll()
 	})
 }
 

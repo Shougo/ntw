@@ -31,7 +31,7 @@ type sessionLock struct {
 	l        *C.struct_wlr_session_lock_v1
 	surfaces []*lockSurface
 
-	newSurface, unlock, destroy *listener
+	sigs listeners
 }
 
 // lockSurface is the locker's surface on one output.
@@ -40,12 +40,12 @@ type lockSurface struct {
 	ls   *C.struct_wlr_session_lock_surface_v1
 	tree *C.struct_wlr_scene_tree
 
-	mapL, destroy *listener
+	sigs listeners
 }
 
 func (s *Server) initSessionLock() {
 	mgr := C.wlr_session_lock_manager_v1_create(s.display)
-	s.newLock = listen(&mgr.events.new_lock, func(data unsafe.Pointer) {
+	s.signals.on(&mgr.events.new_lock, func(data unsafe.Pointer) {
 		s.startLock((*C.struct_wlr_session_lock_v1)(data))
 	})
 }
@@ -62,15 +62,15 @@ func (s *Server) startLock(l *C.struct_wlr_session_lock_v1) {
 	s.lock = sl
 	s.setLocked(true)
 
-	sl.newSurface = listen(&l.events.new_surface, func(data unsafe.Pointer) {
+	sl.sigs.on(&l.events.new_surface, func(data unsafe.Pointer) {
 		sl.addSurface((*C.struct_wlr_session_lock_surface_v1)(data))
 	})
-	sl.unlock = listen(&l.events.unlock, func(unsafe.Pointer) {
+	sl.sigs.on(&l.events.unlock, func(unsafe.Pointer) {
 		log.Printf("ntw: session unlocked")
 		sl.finish()
 		s.setLocked(false)
 	})
-	sl.destroy = listen(&l.events.destroy, func(unsafe.Pointer) {
+	sl.sigs.on(&l.events.destroy, func(unsafe.Pointer) {
 		// Destroyed without unlock: the locker died. Stay locked.
 		log.Printf("ntw: the locker went away without unlocking; staying locked")
 		sl.finish()
@@ -86,12 +86,9 @@ func (s *Server) startLock(l *C.struct_wlr_session_lock_v1) {
 // finish stops following the locker. Its surfaces' scene trees go away
 // with the surfaces.
 func (sl *sessionLock) finish() {
-	for _, l := range []*listener{sl.newSurface, sl.unlock, sl.destroy} {
-		l.remove()
-	}
+	sl.sigs.removeAll()
 	for _, ls := range sl.surfaces {
-		ls.mapL.remove()
-		ls.destroy.remove()
+		ls.sigs.removeAll()
 	}
 	sl.surfaces = nil
 	if sl.s.lock == sl {
@@ -110,15 +107,14 @@ func (sl *sessionLock) addSurface(ls *C.struct_wlr_session_lock_surface_v1) {
 	sl.surfaces = append(sl.surfaces, lsf)
 	lsf.place(o)
 
-	lsf.mapL = listen(&ls.surface.events._map, func(unsafe.Pointer) {
+	lsf.sigs.on(&ls.surface.events._map, func(unsafe.Pointer) {
 		s.refocusKeyboard()
 		if s.cursor != nil {
 			s.cursor.pointerMoved(nowMsec())
 		}
 	})
-	lsf.destroy = listen(&ls.events.destroy, func(unsafe.Pointer) {
-		lsf.mapL.remove()
-		lsf.destroy.remove()
+	lsf.sigs.on(&ls.events.destroy, func(unsafe.Pointer) {
+		lsf.sigs.removeAll()
 		sl.surfaces = slices.DeleteFunc(sl.surfaces, func(x *lockSurface) bool { return x == lsf })
 		s.refocusKeyboard()
 	})
