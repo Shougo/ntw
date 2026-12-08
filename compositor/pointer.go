@@ -296,3 +296,11 @@ func (s *Server) surfaceAt(lx, ly float64) (*C.struct_wlr_surface, float64, floa
 	}
 	return ss.surface, float64(sx), float64(sy)
 }
+
+// nowMsec returns CLOCK_MONOTONIC in milliseconds, the clock of input
+// event timestamps.
+func nowMsec() C.uint32_t {
+	var ts C.struct_timespec
+	C.clock_gettime(C.CLOCK_MONOTONIC, &ts)
+	return C.uint32_t(int64(ts.tv_sec)*1000 + int64(ts.tv_nsec)/1000000)
+}

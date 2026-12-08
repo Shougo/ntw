@@ -220,3 +220,161 @@ func (s *Server) initOutputPower() {
 		}
 	})
 }
+
+// background is the color shown where no window is drawn (#16404B).
+var background = [4]C.float{0x16 / 255.0, 0x40 / 255.0, 0x4b / 255.0, 1}
+
+type output struct {
+	s     *Server
+	wlr   *C.struct_wlr_output
+	bg    *C.struct_wlr_scene_rect
+	lo    *C.struct_wlr_output_layout_output
+	frame *listener
+	state *listener
+	dtor  *listener
+
+	layers []*layerSurface
+	// scene is the output's scene output, kept to put it back in the
+	// layout after "output NAME disable".
+	scene *C.struct_wlr_scene_output
+	// disabled: "output NAME disable" took it out of use.
+	disabled bool
+	// pinned is a window shown fullscreen on this output, apart from the
+	// tabs on the primary output (wl-mirror's --fullscreen-output).
+	pinned View
+	// lockBg covers the output while the session is locked.
+	lockBg *C.struct_wlr_scene_rect
+	// usable is the area layer surfaces with an exclusive zone (a panel)
+	// leave free; zero until the layers are first arranged.
+	usable box
+}
+
+// box is a rectangle in layout coordinates.
+type box struct{ x, y, w, h int }
+
+func (s *Server) handleNewOutput(wlrOutput *C.struct_wlr_output) {
+	C.wlr_output_init_render(wlrOutput, s.allocator, s.renderer)
+
+	// The state is passed by pointer and filled in by wlroots, so allocate it
+	// in C memory.
+	state := (*C.struct_wlr_output_state)(C.calloc(1, C.sizeof_struct_wlr_output_state))
+	defer C.free(unsafe.Pointer(state))
+	C.wlr_output_state_init(state)
+	C.wlr_output_state_set_enabled(state, true)
+	if mode := C.wlr_output_preferred_mode(wlrOutput); mode != nil {
+		C.wlr_output_state_set_mode(state, mode)
+	}
+	// A scale set by "output" before this output was plugged in.
+	if f := scaleFor(s.outputScales, C.GoString(wlrOutput.name)); f > 0 {
+		C.wlr_output_state_set_scale(state, C.float(f))
+	}
+	ok := C.wlr_output_commit_state(wlrOutput, state)
+	C.wlr_output_state_finish(state)
+	if !ok {
+		log.Printf("ntw: failed to enable output %s", C.GoString(wlrOutput.name))
+	}
+
+	o := &output{s: s, wlr: wlrOutput}
+	o.frame = listen(&wlrOutput.events.frame, func(unsafe.Pointer) { o.handleFrame() })
+	o.state = listen(&wlrOutput.events.request_state, func(data unsafe.Pointer) {
+		ev := (*C.struct_wlr_output_event_request_state)(data)
+		C.wlr_output_commit_state(o.wlr, ev.state)
+		s.outputChanged(o)
+	})
+	o.dtor = listen(&wlrOutput.events.destroy, func(unsafe.Pointer) { o.handleDestroy() })
+	s.outputs[wlrOutput] = o
+
+	o.lo = C.wlr_output_layout_add_auto(s.layout, wlrOutput)
+	o.scene = C.wlr_scene_output_create(s.scene, wlrOutput)
+	C.wlr_scene_output_layout_add_output(s.sceneLayout, o.lo, o.scene)
+
+	o.bg = C.wlr_scene_rect_create(&s.scene.tree, 0, 0, &background[0])
+	// Keep the background below the windows created before this output.
+	C.wlr_scene_node_lower_to_bottom(&o.bg.node)
+	o.resizeBackground()
+	s.arrangeLayers(o)
+	o.lockBg = C.wlr_scene_rect_create(s.lockTree, 0, 0, &lockColor[0])
+	C.wlr_scene_node_lower_to_bottom(&o.lockBg.node)
+	s.paintLock()
+	if s.cursor != nil {
+		C.wlr_xcursor_manager_load(s.cursor.xcmgr, wlrOutput.scale)
+	}
+
+	log.Printf("ntw: output %s added", C.GoString(wlrOutput.name))
+	// The new output may be the one chosen for the tabs.
+	s.updatePrimary()
+}
+
+// usableBox is the part of the output that layer surfaces with an
+// exclusive zone leave free: the space for the bars and windows.
+func (o *output) usableBox() (x, y, w, h int) {
+	if u := o.usable; u.w > 0 && u.h > 0 {
+		return u.x, u.y, u.w, u.h
+	}
+	return o.box()
+}
+
+// box returns the output's position in the layout and its size.
+func (o *output) box() (x, y, w, h int) {
+	if o.lo == nil { // disabled: not in the layout
+		return 0, 0, 0, 0
+	}
+	var cw, ch C.int
+	C.wlr_output_effective_resolution(o.wlr, &cw, &ch)
+	return int(o.lo.x), int(o.lo.y), int(cw), int(ch)
+}
+
+func (o *output) resizeBackground() {
+	if o.bg == nil {
+		return
+	}
+	x, y, w, h := o.box()
+	C.wlr_scene_node_set_position(&o.bg.node, C.int(x), C.int(y))
+	C.wlr_scene_rect_set_size(o.bg, C.int(w), C.int(h))
+}
+
+func (o *output) handleFrame() {
+	sceneOutput := C.wlr_scene_get_scene_output(o.s.scene, o.wlr)
+	if sceneOutput == nil {
+		return
+	}
+	C.wlr_scene_output_commit(sceneOutput, nil)
+
+	var now C.struct_timespec
+	C.clock_gettime(C.CLOCK_MONOTONIC, &now)
+	C.wlr_scene_output_send_frame_done(sceneOutput, &now)
+}
+
+func (o *output) handleDestroy() {
+	s := o.s
+	log.Printf("ntw: output %s removed", C.GoString(o.wlr.name))
+	o.frame.remove()
+	o.state.remove()
+	o.dtor.remove()
+	o.destroyLayers()
+	if o.lockBg != nil {
+		C.wlr_scene_node_destroy(&o.lockBg.node)
+		o.lockBg = nil
+	}
+	if o.bg != nil {
+		C.wlr_scene_node_destroy(&o.bg.node)
+		o.bg = nil
+	}
+	delete(s.outputs, o.wlr)
+	if s.shuttingDown {
+		// The scene is gone already; choosing another output for the
+		// tabs would lay out freed nodes.
+		return
+	}
+	s.unpin(o)
+	if s.primary == o {
+		s.primary = nil
+	}
+	s.updatePrimary()
+
+	// In a nested session, closing the window destroys the only output.
+	// Quit then, so the window's close button works.
+	if len(s.outputs) == 0 && C.wlr_output_is_wl(o.wlr) {
+		s.Terminate()
+	}
+}
