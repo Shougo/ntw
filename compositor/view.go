@@ -43,8 +43,16 @@ type xdgView struct {
 
 	fullscreen bool
 	floating   bool
-	placedW    int // size PlaceFloating last centered, to re-center on change
+	placedW    int // size PlaceFloating last placed, to re-center on change
 	placedH    int
+	// fx, fy is the layout position of a floating window's top-left
+	// corner (its window geometry, borders not included). userPlaced is
+	// set once the user moved or resized it; it is then no longer
+	// centered.
+	fx, fy     int
+	userPlaced bool
+	border     [4]*C.struct_wlr_scene_rect // top, bottom, left, right
+	active     bool
 
 	mapL, unmapL, commitL, destroyL *listener
 	reqMaximize, reqFullscreen      *listener
@@ -127,7 +135,8 @@ func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
 
 func (v *xdgView) handleCommit() {
 	if !v.tl.base.initial_commit {
-		// A floating window that changed its size is centered again.
+		// A floating window that changed its size gets new borders, and
+		// is centered again unless the user placed it.
 		if v.floating && bool(v.tl.base.surface.mapped) {
 			g := v.tl.base.geometry
 			if int(g.width) != v.placedW || int(g.height) != v.placedH {
@@ -188,6 +197,8 @@ func (v *xdgView) Configure(x, y, w, h int) {
 }
 
 func (v *xdgView) Activate(active bool) {
+	v.active = active
+	v.colorBorder()
 	if v.tl.base.initialized {
 		C.wlr_xdg_toplevel_set_activated(v.tl, C.bool(active))
 	}
@@ -222,11 +233,13 @@ func (v *xdgView) Floating() bool { return v.floating }
 func (v *xdgView) SetFloating(on bool, w, h int) {
 	v.floating = on
 	v.placedW, v.placedH = 0, 0
+	v.userPlaced = false
 	tree := v.s.viewTree
 	if on {
 		tree = v.s.floatTree
 	}
 	C.wlr_scene_node_reparent(&v.tree.node, tree)
+	v.showBorder(on)
 	if !v.tl.base.initialized {
 		return
 	}
@@ -240,6 +253,8 @@ func (v *xdgView) SetFloating(on bool, w, h int) {
 	}
 }
 
+// PlaceFloating centers the window in area, unless the user has placed
+// it, and redraws its borders.
 func (v *xdgView) PlaceFloating(area box) {
 	g := v.tl.base.geometry
 	w, h := int(g.width), int(g.height)
@@ -247,11 +262,90 @@ func (v *xdgView) PlaceFloating(area box) {
 		return // not committed a size yet; placed on the next commit
 	}
 	v.placedW, v.placedH = w, h
-	// Center the window geometry; the surface may extend beyond it with
-	// shadows (geometry x/y is that offset).
-	x := area.x + (area.w-w)/2 - int(g.x)
-	y := area.y + (area.h-h)/2 - int(g.y)
+	if !v.userPlaced {
+		v.fx = area.x + (area.w-w)/2
+		v.fy = area.y + (area.h-h)/2
+	}
+	// The scene draws the window geometry at the tree's origin, so the
+	// tree goes where the window's top-left corner should be.
+	C.wlr_scene_node_set_position(&v.tree.node, C.int(v.fx), C.int(v.fy))
+	v.layoutBorder(w, h)
+}
+
+// MoveTo puts a floating window's top-left corner at (x, y); from then on
+// it is no longer centered.
+func (v *xdgView) MoveTo(x, y int) {
+	v.fx, v.fy = x, y
+	v.userPlaced = true
 	C.wlr_scene_node_set_position(&v.tree.node, C.int(x), C.int(y))
+}
+
+// Geometry is the layout box of a floating window, borders not included.
+func (v *xdgView) Geometry() box {
+	g := v.tl.base.geometry
+	return box{v.fx, v.fy, int(g.width), int(g.height)}
+}
+
+// borderWidth is the width of a floating window's border, in pixels: the
+// 2 of sway's default_floating_border.
+const borderWidth = 2
+
+// Border colors, from the sway config's client colors (the child border
+// is the background color there):
+//
+//	client.focused   #444444 #444444 #CCCCCC #2ECC71
+//	client.unfocused #16404B #16404B #2ECC71 #222222
+var (
+	borderFocused   = [4]C.float{0x44 / 255.0, 0x44 / 255.0, 0x44 / 255.0, 1}
+	borderUnfocused = [4]C.float{0x16 / 255.0, 0x40 / 255.0, 0x4b / 255.0, 1}
+)
+
+// showBorder creates the border of a floating window on first use, and
+// shows or hides it. Tabs have no border: the tab bar marks them.
+func (v *xdgView) showBorder(on bool) {
+	if v.border[0] == nil {
+		if !on {
+			return
+		}
+		for i := range v.border {
+			v.border[i] = C.wlr_scene_rect_create(v.tree, 0, 0, &borderUnfocused[0])
+		}
+		v.colorBorder()
+	}
+	for _, r := range v.border {
+		C.wlr_scene_node_set_enabled(&r.node, C.bool(on))
+	}
+}
+
+// layoutBorder puts the border around a w×h window, outside it.
+func (v *xdgView) layoutBorder(w, h int) {
+	if v.border[0] == nil {
+		return
+	}
+	b := borderWidth
+	for i, r := range [4]box{
+		{-b, -b, w + 2*b, b}, // top
+		{-b, h, w + 2*b, b},  // bottom
+		{-b, 0, b, h},        // left
+		{w, 0, b, h},         // right
+	} {
+		C.wlr_scene_node_set_position(&v.border[i].node, C.int(r.x), C.int(r.y))
+		C.wlr_scene_rect_set_size(v.border[i], C.int(r.w), C.int(r.h))
+		// Keep the border below popups, which are drawn in the same tree.
+		C.wlr_scene_node_lower_to_bottom(&v.border[i].node)
+	}
+}
+
+func (v *xdgView) colorBorder() {
+	c := &borderUnfocused[0]
+	if v.active {
+		c = &borderFocused[0]
+	}
+	for _, r := range v.border {
+		if r != nil {
+			C.wlr_scene_rect_set_color(r, c)
+		}
+	}
 }
 
 func (v *xdgView) Raise() { C.wlr_scene_node_raise_to_top(&v.tree.node) }
