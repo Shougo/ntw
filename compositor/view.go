@@ -33,6 +33,18 @@ type View interface {
 	PlaceFloating(area box)
 	// Raise puts the view above its siblings in the scene.
 	Raise()
+
+	// For moving and resizing a floating view: its box (borders not
+	// included) and size limits; MoveTo moves it; RequestSize asks the
+	// client for a size. Between BeginResize and EndResize, the edges
+	// opposite those being resized stay in place whatever size the client
+	// picks.
+	Geometry() box
+	Limits() sizeLimits
+	MoveTo(x, y int)
+	RequestSize(w, h int)
+	BeginResize(edges uint32)
+	EndResize()
 }
 
 // xdgView is an xdg-shell toplevel.
@@ -53,6 +65,11 @@ type xdgView struct {
 	userPlaced bool
 	border     [4]*C.struct_wlr_scene_rect // top, bottom, left, right
 	active     bool
+	// resizeStart is the box when a resize began, nil otherwise.
+	resizeStart *box
+	resizeEdges uint32
+
+	reqMove, reqResize *listener
 
 	mapL, unmapL, commitL, destroyL *listener
 	reqMaximize, reqFullscreen      *listener
@@ -128,6 +145,22 @@ func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
 		}
 	})
 
+	// Clients with their own title bars ask to be moved or resized when
+	// it is dragged. Only floating windows can be.
+	v.reqMove = listen(&tl.events.request_move, func(unsafe.Pointer) {
+		if v.floating && s.cursor != nil {
+			s.focusView(v)
+			s.cursor.beginMove(v)
+		}
+	})
+	v.reqResize = listen(&tl.events.request_resize, func(data unsafe.Pointer) {
+		ev := (*C.struct_wlr_xdg_toplevel_resize_event)(data)
+		if v.floating && s.cursor != nil && ev.edges != 0 {
+			s.focusView(v)
+			s.cursor.beginResize(v, uint32(ev.edges))
+		}
+	})
+
 	// The bar shows the title (or the app_id when there is no title).
 	v.setTitle = listen(&tl.events.set_title, func(unsafe.Pointer) { s.updateBar() })
 	v.setAppID = listen(&tl.events.set_app_id, func(unsafe.Pointer) { s.updateBar() })
@@ -140,6 +173,12 @@ func (v *xdgView) handleCommit() {
 		if v.floating && bool(v.tl.base.surface.mapped) {
 			g := v.tl.base.geometry
 			if int(g.width) != v.placedW || int(g.height) != v.placedH {
+				// While resizing, keep the edges the user is not
+				// dragging in place.
+				if st := v.resizeStart; st != nil {
+					nb := anchorBox(*st, v.resizeEdges, int(g.width), int(g.height))
+					v.fx, v.fy = nb.x, nb.y
+				}
 				if x, y, w, h, ok := v.s.viewBox(); ok {
 					v.PlaceFloating(box{x, y, w, h})
 				}
@@ -177,6 +216,8 @@ func (v *xdgView) handleDestroy() {
 	v.destroyL.remove()
 	v.reqMaximize.remove()
 	v.reqFullscreen.remove()
+	v.reqMove.remove()
+	v.reqResize.remove()
 	v.setTitle.remove()
 	v.setAppID.remove()
 	delete(v.s.views, v.tl)
@@ -284,6 +325,28 @@ func (v *xdgView) MoveTo(x, y int) {
 func (v *xdgView) Geometry() box {
 	g := v.tl.base.geometry
 	return box{v.fx, v.fy, int(g.width), int(g.height)}
+}
+
+func (v *xdgView) Limits() sizeLimits {
+	c := v.tl.current
+	return sizeLimits{int(c.min_width), int(c.min_height), int(c.max_width), int(c.max_height)}
+}
+
+func (v *xdgView) RequestSize(w, h int) {
+	C.wlr_xdg_toplevel_set_size(v.tl, C.int32_t(w), C.int32_t(h))
+}
+
+func (v *xdgView) BeginResize(edges uint32) {
+	g := v.Geometry()
+	v.resizeStart = &g
+	v.resizeEdges = edges
+	v.userPlaced = true
+	C.wlr_xdg_toplevel_set_resizing(v.tl, true)
+}
+
+func (v *xdgView) EndResize() {
+	v.resizeStart = nil
+	C.wlr_xdg_toplevel_set_resizing(v.tl, false)
 }
 
 // borderWidth is the width of a floating window's border, in pixels: the

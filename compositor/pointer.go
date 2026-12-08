@@ -12,19 +12,42 @@ const cursorSize = 24
 // pointer events to the surface under it.
 //
 // A click focuses the window under the pointer: the current tab or a
-// floating window above it.
+// floating window above it. Floating windows are moved with mod+left drag
+// and resized with mod+right drag or by dragging their border, as in
+// sway.
 type cursor struct {
-	s        *Server
-	wlr      *C.struct_wlr_cursor
-	xcmgr    *C.struct_wlr_xcursor_manager
-	cDefault *C.char
+	s     *Server
+	wlr   *C.struct_wlr_cursor
+	xcmgr *C.struct_wlr_xcursor_manager
+	image string // xcursor image ntw set last; "" when a client set one
+
+	// A move or resize in progress.
+	mode         grabMode
+	grabView     View
+	grabX, grabY float64 // pointer position when it began
+	grabBox      box     // the view's box when it began
+	grabEdges    uint32
 
 	motion, motionAbs, button, axis, frame *listener
 	reqCursor, focusChange                 *listener
 }
 
+type grabMode int
+
+const (
+	grabNone grabMode = iota
+	grabMove
+	grabResize
+)
+
+// Linux input button codes (linux/input-event-codes.h).
+const (
+	btnLeft  = 0x110
+	btnRight = 0x111
+)
+
 func newCursor(s *Server) *cursor {
-	c := &cursor{s: s, cDefault: C.CString("default")}
+	c := &cursor{s: s}
 	c.wlr = C.wlr_cursor_create()
 	C.wlr_cursor_attach_output_layout(c.wlr, s.layout)
 	// nil: the theme named by XCURSOR_THEME, or the default theme.
@@ -42,13 +65,24 @@ func newCursor(s *Server) *cursor {
 	})
 	c.button = listen(&c.wlr.events.button, func(data unsafe.Pointer) {
 		ev := (*C.struct_wlr_pointer_button_event)(data)
+		if ev.state != C.WL_POINTER_BUTTON_STATE_PRESSED {
+			if c.mode != grabNone {
+				// The window lost the pointer when the grab began; it
+				// gets no release.
+				c.endGrab()
+				return
+			}
+			C.wlr_seat_pointer_notify_button(s.seat, ev.time_msec, ev.button, ev.state)
+			return
+		}
+		if c.mode != grabNone || c.startGrab(uint32(ev.button)) {
+			return // the press starts a move or resize; the client never sees it
+		}
 		// A click on another window (a floating one, or the tab under
 		// a floating one) gives it the focus.
-		if ev.state == C.WL_POINTER_BUTTON_STATE_PRESSED {
-			surf, _, _ := s.surfaceAt(float64(c.wlr.x), float64(c.wlr.y))
-			if v := s.viewOf(surf); v != nil && v != s.focused {
-				s.focusView(v)
-			}
+		surf, _, _ := s.surfaceAt(float64(c.wlr.x), float64(c.wlr.y))
+		if v := s.viewOf(surf); v != nil && v != s.focused {
+			s.focusView(v)
 		}
 		C.wlr_seat_pointer_notify_button(s.seat, ev.time_msec, ev.button, ev.state)
 	})
@@ -65,16 +99,17 @@ func newCursor(s *Server) *cursor {
 	// pointer focus.
 	c.reqCursor = listen(&s.seat.events.request_set_cursor, func(data unsafe.Pointer) {
 		ev := (*C.struct_wlr_seat_pointer_request_set_cursor_event)(data)
-		if s.seat.pointer_state.focused_client == ev.seat_client {
+		if s.seat.pointer_state.focused_client == ev.seat_client && c.mode == grabNone {
 			C.wlr_cursor_set_surface(c.wlr, ev.surface, ev.hotspot_x, ev.hotspot_y)
+			c.image = ""
 		}
 	})
 	// When the pointer leaves every surface, nobody sets the image, so
 	// show the default arrow.
 	c.focusChange = listen(&s.seat.pointer_state.events.focus_change, func(data unsafe.Pointer) {
 		ev := (*C.struct_wlr_seat_pointer_focus_change_event)(data)
-		if ev.new_surface == nil {
-			C.wlr_cursor_set_xcursor(c.wlr, c.xcmgr, c.cDefault)
+		if ev.new_surface == nil && c.mode == grabNone && c.image == "" {
+			c.setImage("default")
 		}
 	})
 
@@ -89,7 +124,96 @@ func (c *cursor) destroy() {
 	}
 	C.wlr_xcursor_manager_destroy(c.xcmgr)
 	C.wlr_cursor_destroy(c.wlr)
-	C.free(unsafe.Pointer(c.cDefault))
+}
+
+// setImage shows the named xcursor image.
+func (c *cursor) setImage(name string) {
+	if c.image == name {
+		return
+	}
+	c.image = name
+	cname := C.CString(name)
+	C.wlr_cursor_set_xcursor(c.wlr, c.xcmgr, cname)
+	C.free(unsafe.Pointer(cname))
+}
+
+// startGrab starts a move or resize for a press of button, if the press
+// is one: mod+left on a floating window moves it, mod+right resizes it
+// from the nearest corner, and left on its border resizes that edge. It
+// reports whether a grab started.
+func (c *cursor) startGrab(button uint32) bool {
+	s := c.s
+	lx, ly := int(c.wlr.x), int(c.wlr.y)
+	v, edges := s.floatAt(lx, ly)
+	if v == nil {
+		return false
+	}
+	switch {
+	case s.modPressed() && button == btnLeft:
+		s.focusView(v)
+		c.beginMove(v)
+	case s.modPressed() && button == btnRight:
+		s.focusView(v)
+		c.beginResize(v, quadrantEdges(v.Geometry(), lx, ly))
+	case edges != 0 && button == btnLeft:
+		s.focusView(v)
+		c.beginResize(v, edges)
+	default:
+		return false
+	}
+	return true
+}
+
+func (c *cursor) beginGrab(v View, mode grabMode) {
+	c.mode = mode
+	c.grabView = v
+	c.grabX, c.grabY = float64(c.wlr.x), float64(c.wlr.y)
+	c.grabBox = v.Geometry()
+	// The window does not see the pointer while it is dragged.
+	C.wlr_seat_pointer_clear_focus(c.s.seat)
+}
+
+func (c *cursor) beginMove(v View) {
+	c.beginGrab(v, grabMove)
+	c.setImage("grabbing")
+}
+
+func (c *cursor) beginResize(v View, edges uint32) {
+	c.beginGrab(v, grabResize)
+	c.grabEdges = edges
+	v.BeginResize(edges)
+	c.setImage(resizeCursor(edges))
+}
+
+func (c *cursor) endGrab() {
+	if c.mode == grabResize {
+		c.grabView.EndResize()
+	}
+	c.mode = grabNone
+	c.grabView = nil
+	c.pointerMoved(nowMsec())
+}
+
+// cancelGrab ends a grab on v, which is going away.
+func (c *cursor) cancelGrab(v View) {
+	if c.mode != grabNone && c.grabView == v {
+		c.mode = grabNone
+		c.grabView = nil
+	}
+}
+
+// dragged moves or resizes the grabbed view to follow the pointer.
+func (c *cursor) dragged() {
+	v := c.grabView
+	dx := int(float64(c.wlr.x) - c.grabX)
+	dy := int(float64(c.wlr.y) - c.grabY)
+	switch c.mode {
+	case grabMove:
+		v.MoveTo(c.grabBox.x+dx, c.grabBox.y+dy)
+	case grabResize:
+		nb := resizeBox(c.grabBox, c.grabEdges, dx, dy, v.Limits())
+		v.RequestSize(nb.w, nb.h)
+	}
 }
 
 func (c *cursor) attach(dev *C.struct_wlr_input_device) {
@@ -99,11 +223,25 @@ func (c *cursor) attach(dev *C.struct_wlr_input_device) {
 // pointerMoved sends enter and motion to the surface under the cursor, or
 // clears the pointer focus when there is none.
 func (c *cursor) pointerMoved(timeMsec C.uint32_t) {
-	surf, sx, sy := c.s.surfaceAt(float64(c.wlr.x), float64(c.wlr.y))
-	if surf == nil {
-		C.wlr_cursor_set_xcursor(c.wlr, c.xcmgr, c.cDefault)
+	if c.mode != grabNone {
+		c.dragged()
+		return
+	}
+	// Over a floating window's border: show where it would resize.
+	if _, edges := c.s.floatAt(int(c.wlr.x), int(c.wlr.y)); edges != 0 {
+		c.setImage(resizeCursor(edges))
 		C.wlr_seat_pointer_clear_focus(c.s.seat)
 		return
+	}
+	surf, sx, sy := c.s.surfaceAt(float64(c.wlr.x), float64(c.wlr.y))
+	if surf == nil {
+		c.setImage("default")
+		C.wlr_seat_pointer_clear_focus(c.s.seat)
+		return
+	}
+	if surf != c.s.seat.pointer_state.focused_surface {
+		// The client sets its own image on enter.
+		c.image = ""
 	}
 	C.wlr_seat_pointer_notify_enter(c.s.seat, surf, C.double(sx), C.double(sy))
 	C.wlr_seat_pointer_notify_motion(c.s.seat, timeMsec, C.double(sx), C.double(sy))

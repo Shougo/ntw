@@ -627,6 +627,30 @@ func (s *Server) addView(v View) {
 	s.arrange()
 }
 
+// floatAt returns the floating view on screen at (lx, ly), border and
+// grab margin included, and the edges a press there would resize (0 on
+// the window itself). The topmost view wins.
+func (s *Server) floatAt(lx, ly int) (View, uint32) {
+	floats := s.ws.currentFloats()
+	for i := len(floats) - 1; i >= 0; i-- {
+		v := floats[i]
+		g := v.Geometry()
+		if lx >= g.x && lx < g.x+g.w && ly >= g.y && ly < g.y+g.h {
+			return v, 0
+		}
+		if e := edgesAt(g, lx, ly); e != 0 {
+			return v, e
+		}
+	}
+	return nil, 0
+}
+
+// modPressed says whether mod is held on the keyboard last used.
+func (s *Server) modPressed() bool {
+	kb := C.wlr_seat_get_keyboard(s.seat)
+	return kb != nil && uint32(C.wlr_keyboard_get_modifiers(kb))&s.mod != 0
+}
+
 // addFloatView is called when a floating view is mapped. It floats on the
 // workspace on screen, on top and focused.
 func (s *Server) addFloatView(v View) {
@@ -663,6 +687,9 @@ func (s *Server) removeView(v View) {
 	found, onCurrent := s.ws.remove(v)
 	if !found {
 		return
+	}
+	if s.cursor != nil {
+		s.cursor.cancelGrab(v)
 	}
 	if s.focused == v {
 		s.focused = nil
