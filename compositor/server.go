@@ -93,6 +93,7 @@ type Server struct {
 
 	newDecoration *listener
 	newLayer      *listener
+	reqActivate   *listener
 
 	socket string
 }
@@ -207,6 +208,7 @@ func NewServer() (*Server, error) {
 	})
 	s.initDecorations()
 	s.initLayerShell()
+	s.initActivation()
 
 	seatName := C.CString("seat0")
 	s.seat = C.wlr_seat_create(s.display, seatName)
@@ -318,6 +320,7 @@ func (s *Server) Destroy() {
 	s.reqPrimary.remove()
 	s.newDecoration.remove()
 	s.newLayer.remove()
+	s.reqActivate.remove()
 	s.cursor.destroy()
 	// Output destroy handlers run later (from wlr_backend_destroy) and
 	// call arrange; it must not touch the destroyed cursor.
