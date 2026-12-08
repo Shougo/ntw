@@ -13,6 +13,10 @@ import "unsafe"
 //     the desktop portal opens, gets its parent; it then floats like any
 //     dialog.
 //
+// gamma-control lets wlsunset and gammastep change the color temperature;
+// the scene applies their ramps when it draws each output, and reports
+// failure to the client where the output cannot take one (a nested ntw).
+//
 // cursor-shape lets applications set the cursor by name (GTK 4, Qt);
 // ntw draws it from the cursor theme, so all applications share one
 // theme and size.
@@ -22,6 +26,8 @@ func (s *Server) initProtocols() {
 	reg := C.wlr_xdg_foreign_registry_create(s.display)
 	C.wlr_xdg_foreign_v1_create(s.display, reg)
 	C.wlr_xdg_foreign_v2_create(s.display, reg)
+	C.wlr_scene_set_gamma_control_manager_v1(s.scene,
+		C.wlr_gamma_control_manager_v1_create(s.display))
 
 	shapes := C.wlr_cursor_shape_manager_v1_create(s.display, 1)
 	s.reqCursorShape = listen(&shapes.events.request_set_shape, func(data unsafe.Pointer) {
