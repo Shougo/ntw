@@ -50,7 +50,9 @@ finish() {
 	if [ -n "${SMOKE_KEEP:-}" ]; then
 		mkdir -p "$SMOKE_KEEP"
 		cp "$log" "$SMOKE_KEEP"/
-		[ -f "$dir/shot.png" ] && cp "$dir/shot.png" "$SMOKE_KEEP"/
+		for f in shot before after; do
+			[ -f "$dir/$f.png" ] && cp "$dir/$f.png" "$SMOKE_KEEP"/
+		done
 	fi
 	exit "$failed"
 }
@@ -84,6 +86,9 @@ outputs() { ntwctl output; }
 check "ntwctl answers" ntwctl output
 check "two outputs" sh -c '[ "$(ntwctl output | wc -l)" -eq 2 ]'
 check "one primary output" sh -c '[ "$(ntwctl output | grep -c primary)" -eq 1 ]'
+# The backend may find HEADLESS-2 first; at startup the choice still
+# follows the names.
+check "the first output by name shows the tabs" sh -c 'ntwctl output | grep "^HEADLESS-1" | grep -q primary'
 check "the init file's bindings are there" sh -c 'ntwctl bindings | grep -q "^--inhibited mod+Shift+Escape"'
 check "the init file's rule is there" sh -c 'ntwctl rules | grep -q "app_id=^\$ title=^\$ floating"'
 refuse "unknown commands are refused" ntwctl frobnicate
@@ -99,21 +104,43 @@ check "tab and workspace commands" sh -c 'ntwctl tab next && ntwctl workspace 2 
 check "fullscreen and floating" sh -c 'ntwctl fullscreen toggle && ntwctl fullscreen toggle && ntwctl floating toggle && ntwctl floating toggle'
 check "bar mode" sh -c 'ntwctl bar mode toggle && ntwctl bar mode toggle'
 
-# Outputs.
-check "choose the primary output" ntwctl output HEADLESS-2 primary
-check "HEADLESS-2 is primary" sh -c 'ntwctl output | grep "^HEADLESS-2" | grep -q primary'
-check "scale" ntwctl output HEADLESS-1 scale 2
-check "the scale is listed" sh -c 'ntwctl output | grep "^HEADLESS-1" | grep -q "scale 2"'
-check "disable an output" ntwctl output HEADLESS-2 disable
-check "the tabs moved to HEADLESS-1" sh -c 'ntwctl output | grep "^HEADLESS-1" | grep -q primary'
+# Outputs. The backend decides which output it puts at the left; L is
+# that one, R the other.
+L=$(ntwctl output | awk '/ at 0,0 / { print $1 }')
+R=$(ntwctl output | awk -v l="$L" '$1 != l { print $1 }')
+check "one output at the left, one at the right" test -n "$L" -a -n "$R"
+check "choose the primary output" ntwctl output "$L" primary
+check "$L is primary" sh -c "ntwctl output | grep '^$L ' | grep -q primary"
+check "scale" ntwctl output "$R" scale 2
+check "the scale is listed" sh -c "ntwctl output | grep '^$R ' | grep -q 'scale 2'"
+# Disabling the output at the left moves the other one to 0,0. Its
+# windows and background must move with it: they once stayed behind,
+# off its screen, which went black. A uniformly black capture compresses
+# to a fraction of one showing the bars and a window.
+if command -v grim >/dev/null; then
+	grim -o "$L" "$dir/before.png" 2>/dev/null
+fi
+check "disable an output" ntwctl output "$L" disable
+check "$R moved to 0,0" sh -c "ntwctl output | grep '^$R ' | grep -q 'at 0,0'"
+check "the tabs moved to $R" sh -c "ntwctl output | grep '^$R ' | grep -q primary"
+if command -v grim >/dev/null; then
+	check "capture the remaining output" grim -o "$R" "$dir/after.png"
+	before=$(wc -c <"$dir/before.png" 2>/dev/null || echo 0)
+	after=$(wc -c <"$dir/after.png" 2>/dev/null || echo 0)
+	if [ "$before" -gt 0 ] && [ $((after * 4)) -ge "$before" ]; then
+		pass "the remaining output shows the windows ($after bytes, $before before)"
+	else
+		fail "the remaining output shows the windows ($after bytes, $before before)"
+	fi
+fi
 refuse "disabling every output is refused" ntwctl output '*' disable
-check "enable it again" ntwctl output HEADLESS-2 enable
-check "the preferred output takes the tabs back" sh -c 'ntwctl output | grep "^HEADLESS-2" | grep -q primary'
+check "enable it again" ntwctl output "$L" enable
+check "the preferred output takes the tabs back" sh -c "ntwctl output | grep '^$L ' | grep -q primary"
 check "power off and on" sh -c 'ntwctl output "*" power off && ntwctl output "*" power on'
 
 # The screen can be captured.
 if command -v grim >/dev/null; then
-	check "grim captures an output" grim -o HEADLESS-2 "$dir/shot.png"
+	check "grim captures an output" grim -o "$L" "$dir/shot.png"
 	check "the capture is not empty" test -s "$dir/shot.png"
 fi
 
