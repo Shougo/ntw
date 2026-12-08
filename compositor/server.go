@@ -242,17 +242,6 @@ func NewServer() (*Server, error) {
 	s.newPopup = listen(&s.xdgShell.events.new_popup, func(data unsafe.Pointer) {
 		newXDGPopup(s, (*C.struct_wlr_xdg_popup)(data))
 	})
-	s.initDecorations()
-	s.initLayerShell()
-	s.initActivation()
-	s.initVirtualInput()
-	s.initCapture()
-	s.initIME()
-	s.initBell()
-	s.initSessionLock()
-	s.initProtocols()
-	s.initDragAndDrop()
-	s.initDragHover()
 
 	seatName := C.CString("seat0")
 	s.seat = C.wlr_seat_create(s.display, seatName)
@@ -276,6 +265,20 @@ func NewServer() (*Server, error) {
 	C.wlr_ext_data_control_manager_v1_create(s.display, 1)
 	C.wlr_data_control_manager_v1_create(s.display)
 	s.cursor = newCursor(s)
+
+	// The rest needs the seat and the cursor: the input method follows
+	// the seat's keyboard focus, drag and drop starts from the seat.
+	s.initDecorations()
+	s.initLayerShell()
+	s.initActivation()
+	s.initVirtualInput()
+	s.initCapture()
+	s.initIME()
+	s.initBell()
+	s.initSessionLock()
+	s.initProtocols()
+	s.initDragAndDrop()
+	s.initDragHover()
 	s.newInput = listen(&s.backend.events.new_input, func(data unsafe.Pointer) {
 		s.handleNewInput((*C.struct_wlr_input_device)(data))
 	})
