@@ -38,6 +38,7 @@ func init() {
 			return strings.Join(lines, "\n"), nil
 		}},
 		"set":                 {"set mod super|alt", cmdSet},
+		"bindswitch":          {"bindswitch lid:on|lid:off|tablet:on|tablet:off COMMAND [ARGS...]", cmdBindSwitch},
 		"shortcuts-inhibitor": {"shortcuts-inhibitor activate|deactivate|toggle", cmdShortcutsInhibitor},
 		"keyboard":            {"keyboard xkb [layout L] [variant V] [options O] [model M] [rules R] | keyboard repeat RATE DELAY", cmdKeyboard},
 		"touchpad": {"touchpad [accel -1..1] [tap on|off] [dwt on|off] [natural-scroll on|off]", func(s *Server, args []string) (string, error) {
@@ -324,6 +325,7 @@ func (s *Server) RunInit() {
 // NTW_RELOAD=1 so it can skip starting programs a second time.
 func (s *Server) reload() {
 	s.bindings = nil
+	s.switchBindings = nil
 	s.rules = nil
 	s.wsNames = [numWorkspaces]string{}
 	s.runInit(true)

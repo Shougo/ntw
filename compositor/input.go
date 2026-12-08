@@ -28,6 +28,8 @@ func (s *Server) handleNewInput(dev *C.struct_wlr_input_device) {
 	case C.WLR_INPUT_DEVICE_POINTER:
 		s.cursor.attach(dev)
 		s.addPointer(dev)
+	case C.WLR_INPUT_DEVICE_SWITCH:
+		s.addSwitch(dev)
 	}
 
 	if dev._type == C.WLR_INPUT_DEVICE_KEYBOARD {

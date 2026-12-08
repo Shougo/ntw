@@ -56,6 +56,15 @@ c rule app_id=^$ title=^$ floating
 # c rule app_id=^firefox$ workspace 2
 # c workspace 2 name web
 
+# Outputs. Names come from "ntwctl output".
+# c output eDP-1 scale 1.25
+# Show the tabs on an external monitor whenever it is plugged in:
+# c output HDMI-A-1 primary
+# Stop using the laptop screen while the lid is closed. Disabling the
+# last output in use is refused, so without a monitor nothing happens.
+# c bindswitch lid:on output eDP-1 disable
+# c bindswitch lid:off output eDP-1 enable
+
 c bind mod+Shift+c      reload
 c bind mod+Shift+e      exit
 

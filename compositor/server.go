@@ -108,6 +108,8 @@ type Server struct {
 	modLocked bool   // set by -mod; "set mod" is then ignored
 	bindings  []binding
 	rules     []rule
+	// switchBindings are the commands "bindswitch" set, by "lid:on" etc.
+	switchBindings map[string][]string
 	// wsNames are the names "workspace N name NAME" gave; "" for none.
 	wsNames  [numWorkspaces]string
 	initPath string
