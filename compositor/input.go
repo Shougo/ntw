@@ -203,9 +203,10 @@ func (k *keyboard) runBinding(keycode C.uint32_t) bool {
 }
 
 func (k *keyboard) runBindingFor(held uint32, syms []C.xkb_keysym_t) bool {
+	inhibited := k.s.shortcuts.inhibited()
 	for _, sym := range syms {
 		sym = C.xkb_keysym_to_lower(sym)
-		if b := k.s.findBinding(held, sym); b != nil {
+		if b := k.s.findBinding(held, sym, inhibited); b != nil {
 			debugf("binding: %s -> %q", b.keys, b.args)
 			if _, err := k.s.runCommand(b.args); err != nil {
 				log.Printf("ntw: %s: %v", b.keys, err)

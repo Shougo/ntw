@@ -44,6 +44,10 @@ c bind mod+m bar mode toggle
 # c bind mod+Escape spawn swaylock -f
 c bind mod+f fullscreen toggle
 c bind mod+Shift+space floating toggle
+# A VM viewer or remote desktop may take all keys (shortcuts inhibit);
+# this binding still works then, and gives the bindings back or takes
+# them away again.
+c bind --inhibited mod+Shift+Escape shortcuts-inhibitor toggle
 
 # Window rules, like sway's for_window and assign. They are cleared and
 # set again on every reload. From the sway config: windows with neither

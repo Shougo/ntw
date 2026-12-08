@@ -24,17 +24,22 @@ func init() {
 	// Assigned in init because "bind" refers to the commands table.
 	commands = map[string]command{
 		"version": {"version N", cmdVersion},
-		"bind":    {"bind KEYS COMMAND [ARGS...]", cmdBind},
+		"bind":    {"bind [--inhibited] KEYS COMMAND [ARGS...]", cmdBind},
 		"unbind":  {"unbind KEYS", cmdUnbind},
 		"bindings": {"bindings", func(s *Server, _ []string) (string, error) {
 			var lines []string
 			for _, b := range s.bindings {
-				lines = append(lines, b.keys+"\t"+strings.Join(b.args, " "))
+				keys := b.keys
+				if b.inhibited {
+					keys = "--inhibited " + keys
+				}
+				lines = append(lines, keys+"\t"+strings.Join(b.args, " "))
 			}
 			return strings.Join(lines, "\n"), nil
 		}},
-		"set":      {"set mod super|alt", cmdSet},
-		"keyboard": {"keyboard xkb [layout L] [variant V] [options O] [model M] [rules R] | keyboard repeat RATE DELAY", cmdKeyboard},
+		"set":                 {"set mod super|alt", cmdSet},
+		"shortcuts-inhibitor": {"shortcuts-inhibitor activate|deactivate|toggle", cmdShortcutsInhibitor},
+		"keyboard":            {"keyboard xkb [layout L] [variant V] [options O] [model M] [rules R] | keyboard repeat RATE DELAY", cmdKeyboard},
 		"touchpad": {"touchpad [accel -1..1] [tap on|off] [dwt on|off] [natural-scroll on|off]", func(s *Server, args []string) (string, error) {
 			kv, err := keyValues(args, "accel", "tap", "dwt", "natural-scroll")
 			if err != nil {
@@ -99,10 +104,14 @@ func cmdVersion(_ *Server, args []string) (string, error) {
 }
 
 func cmdBind(s *Server, args []string) (string, error) {
+	inhibited := len(args) > 0 && args[0] == "--inhibited"
+	if inhibited {
+		args = args[1:]
+	}
 	if len(args) < 2 {
 		return "", fmt.Errorf("want keys and a command")
 	}
-	return "", s.bind(args[0], args[1:])
+	return "", s.bindWith(args[0], args[1:], inhibited)
 }
 
 func cmdUnbind(s *Server, args []string) (string, error) {

@@ -58,16 +58,16 @@ func TestBindFindAndMod(t *testing.T) {
 
 	super := modsOf(t, "super+a")
 	alt := modsOf(t, "alt+a")
-	if b := s.findBinding(super, j); b == nil || strings.Join(b.args, " ") != "tab next" {
+	if b := s.findBinding(super, j, false); b == nil || strings.Join(b.args, " ") != "tab next" {
 		t.Fatalf("super+j = %+v", b)
 	}
-	if b := s.findBinding(alt, j); b != nil {
+	if b := s.findBinding(alt, j, false); b != nil {
 		t.Fatalf("alt+j matched %+v while mod is super", b)
 	}
 
 	// "mod" is resolved at key press time: changing it moves the binding.
 	s.mod = alt
-	if b := s.findBinding(alt, j); b == nil {
+	if b := s.findBinding(alt, j, false); b == nil {
 		t.Fatal("alt+j did not match after mod became alt")
 	}
 }
@@ -132,5 +132,37 @@ func TestWorkspaceCommandErrors(t *testing.T) {
 	}
 	if n, err := workspaceNumber("10"); err != nil || n != 10 {
 		t.Errorf("workspaceNumber(10) = %d, %v", n, err)
+	}
+}
+
+func TestInhibitedBindings(t *testing.T) {
+	s := &Server{mod: modsOf(t, "super+a")}
+	if _, err := s.runCommand([]string{"bind", "--inhibited", "mod+Escape", "shortcuts-inhibitor", "toggle"}); err != nil {
+		t.Fatal(err)
+	}
+	s.bind("mod+j", []string{"tab", "next"})
+	_, _, esc, _ := parseKeys("Escape")
+	_, _, j, _ := parseKeys("j")
+	super := modsOf(t, "super+a")
+	// While shortcuts are inhibited only --inhibited bindings run.
+	if s.findBinding(super, j, true) != nil {
+		t.Error("plain binding ran while inhibited")
+	}
+	if s.findBinding(super, esc, true) == nil || s.findBinding(super, esc, false) == nil {
+		t.Error("--inhibited binding did not run")
+	}
+	out, _ := s.runCommand([]string{"bindings"})
+	if !strings.Contains(out, "--inhibited mod+Escape\tshortcuts-inhibitor toggle") {
+		t.Errorf("bindings = %q", out)
+	}
+	if _, err := s.runCommand([]string{"bind", "--inhibited", "mod+x"}); err == nil {
+		t.Error("bind --inhibited without a command succeeded")
+	}
+	// No window asked: the command does nothing and does not fail.
+	if _, err := s.runCommand([]string{"shortcuts-inhibitor", "toggle"}); err != nil {
+		t.Error(err)
+	}
+	if _, err := s.runCommand([]string{"shortcuts-inhibitor", "maybe"}); err == nil {
+		t.Error("shortcuts-inhibitor maybe succeeded")
 	}
 }

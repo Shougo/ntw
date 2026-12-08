@@ -40,6 +40,9 @@ type binding struct {
 	useMod bool   // the spec contains "mod"
 	sym    C.xkb_keysym_t
 	args   []string
+	// inhibited: runs even while a window inhibits shortcuts
+	// ("bind --inhibited").
+	inhibited bool
 }
 
 // effectiveMods is the set of modifiers that must be held.
@@ -82,6 +85,10 @@ func parseKeys(spec string) (mods uint32, useMod bool, sym C.xkb_keysym_t, err e
 
 // bind adds a binding, replacing one with the same keys.
 func (s *Server) bind(spec string, args []string) error {
+	return s.bindWith(spec, args, false)
+}
+
+func (s *Server) bindWith(spec string, args []string, inhibited bool) error {
 	mods, useMod, sym, err := parseKeys(spec)
 	if err != nil {
 		return err
@@ -89,7 +96,7 @@ func (s *Server) bind(spec string, args []string) error {
 	if _, ok := commands[args[0]]; !ok {
 		return fmt.Errorf("unknown command %q", args[0])
 	}
-	b := binding{keys: spec, mods: mods, useMod: useMod, sym: sym, args: args}
+	b := binding{keys: spec, mods: mods, useMod: useMod, sym: sym, args: args, inhibited: inhibited}
 	for i := range s.bindings {
 		o := &s.bindings[i]
 		if o.mods == mods && o.useMod == useMod && o.sym == sym {
@@ -117,11 +124,12 @@ func (s *Server) unbind(spec string) error {
 }
 
 // findBinding returns the binding for the held modifiers and a lower-case
-// keysym, or nil.
-func (s *Server) findBinding(held uint32, sym C.xkb_keysym_t) *binding {
+// keysym, or nil. While shortcuts are inhibited only bindings made with
+// --inhibited count.
+func (s *Server) findBinding(held uint32, sym C.xkb_keysym_t, inhibited bool) *binding {
 	for i := range s.bindings {
 		b := &s.bindings[i]
-		if b.sym == sym && s.effectiveMods(b) == held {
+		if b.sym == sym && s.effectiveMods(b) == held && (!inhibited || b.inhibited) {
 			return b
 		}
 	}

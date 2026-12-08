@@ -73,6 +73,7 @@ type Server struct {
 	ime         *imeRelay
 	idle        *idle
 	constraints *pointerConstraints
+	shortcuts   *shortcutsInhibit
 
 	// outputScales are the scales "output NAME scale" set, by output
 	// name or "*", applied again to outputs plugged in later.
@@ -290,6 +291,7 @@ func NewServer() (*Server, error) {
 	s.initIdle()
 	s.initOutputPower()
 	s.initPointerConstraints()
+	s.initShortcutsInhibit()
 	s.newInput = listen(&s.backend.events.new_input, func(data unsafe.Pointer) {
 		s.handleNewInput((*C.struct_wlr_input_device)(data))
 	})
@@ -390,6 +392,7 @@ func (s *Server) Destroy() {
 	s.idle.destroy()
 	s.setOutputPower.remove()
 	s.constraints.destroy()
+	s.shortcuts.destroy()
 	s.startDrag.remove()
 	if s.lock != nil {
 		s.lock.finish()
