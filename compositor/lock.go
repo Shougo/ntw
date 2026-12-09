@@ -145,6 +145,11 @@ func (s *Server) setLocked(on bool) {
 	// showCurrent restores the top layer's state, the focus and the
 	// pointer focus.
 	s.showCurrent()
+	// showCurrent moves the keyboard only when the focused window
+	// changes, and across a lock it usually does not: give the keys to
+	// the locker (or to no one until it shows a surface) when locking,
+	// and back to the window when unlocking.
+	s.refocusKeyboard()
 }
 
 // paintLock sizes and colors each output's lock background.
