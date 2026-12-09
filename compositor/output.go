@@ -249,8 +249,9 @@ func (s *Server) initOutputPower() {
 	})
 }
 
-// background is the color shown where no window is drawn (#16404B).
-var background = [4]C.float{0x16 / 255.0, 0x40 / 255.0, 0x4b / 255.0, 1}
+// background is the color shown where no window is drawn: black. A
+// wallpaper program such as swaybg draws over it.
+var background = [4]C.float{0, 0, 0, 1}
 
 type output struct {
 	s    *Server
