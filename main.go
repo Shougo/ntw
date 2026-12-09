@@ -3,6 +3,7 @@ package main
 
 import (
 	"flag"
+	"fmt"
 	"log"
 	"os"
 	"os/exec"
@@ -11,6 +12,7 @@ import (
 	"syscall"
 
 	"github.com/Shougo/ntw/compositor"
+	"github.com/Shougo/ntw/version"
 )
 
 func main() {
@@ -18,7 +20,14 @@ func main() {
 	startup := flag.String("s", "", "command to run with sh -c after startup")
 	mod := flag.String("mod", "", "modifier of the key bindings, super or alt; overrides \"set mod\" in the init file")
 	initPath := flag.String("c", defaultInitPath(), "init file run at startup and by reload; without one ntw has no key bindings")
+	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
+	if *showVersion {
+		fmt.Println("ntw", version.String())
+		return
+	}
+	// In the journal, so a log in a bug report says which build it was.
+	log.Printf("ntw: ntw %s starting", version.String())
 
 	compositor.SetDebug(*debug)
 

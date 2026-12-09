@@ -84,6 +84,7 @@ refuse() {
 outputs() { ntwctl output; }
 
 check "ntwctl answers" ntwctl output
+check "ntwctl --version" sh -c 'ntwctl --version | grep -q "^ntwctl [v(]"'
 check "two outputs" sh -c '[ "$(ntwctl output | wc -l)" -eq 2 ]'
 check "one primary output" sh -c '[ "$(ntwctl output | grep -c primary)" -eq 1 ]'
 # The backend may find HEADLESS-2 first; at startup the choice still

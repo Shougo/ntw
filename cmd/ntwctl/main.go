@@ -11,12 +11,18 @@ import (
 	"os"
 
 	"github.com/Shougo/ntw/ipc"
+	"github.com/Shougo/ntw/version"
 )
 
 func main() {
 	if len(os.Args) < 2 {
 		fmt.Fprintln(os.Stderr, "usage: ntwctl command [args...]")
 		os.Exit(2)
+	}
+	// Answered here, without ntw: no command of ntw starts with "-".
+	if a := os.Args[1]; a == "--version" || a == "-version" {
+		fmt.Println("ntwctl", version.String())
+		return
 	}
 	path := os.Getenv(ipc.SocketEnv)
 	if path == "" {
