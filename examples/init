@@ -6,7 +6,14 @@
 # error and exits non-zero; set -e is not used so that one bad line does
 # not drop the rest of the bindings.
 
-c() { ntwctl "$@"; }
+# c runs one command. Failures are collected in errs and shown in a
+# notification at the end, with the command and ntw's answer, so a typo
+# does not go unnoticed in the journal.
+errs=""
+c() {
+	out=$(ntwctl "$@" 2>&1) || errs="$errs$*: $out
+"
+}
 
 # Input, from the sway config. These apply to keyboards and touchpads that
 # are already there and to those plugged in later.
@@ -82,8 +89,12 @@ if [ -z "$NTW_RELOAD" ]; then
 	mako &
 fi
 
-# ntw shows nothing when the init file has run again; say so. Errors
-# from ntwctl are in the journal: journalctl -t ntw
-if [ -n "$NTW_RELOAD" ]; then
+# Keep this at the end. ntw itself shows nothing when the init file has
+# run: report the failed commands, or that a reload went well. A syntax
+# error stops the script before this, so no notification then means
+# look at the journal: journalctl -t ntw
+if [ -n "$errs" ]; then
+	notify-send -u critical "ntw init: errors" "$errs"
+elif [ -n "$NTW_RELOAD" ]; then
 	notify-send ntw "init reloaded"
 fi
