@@ -9,6 +9,9 @@ fullscreen window at a time, with tabs.
 
 Status: work in progress.
 
+XWayland is not supported (yet): only native Wayland clients run. ntw
+unsets `DISPLAY`, so X11-only applications fail to start.
+
 ## Install
 
 ```sh
