@@ -94,10 +94,14 @@ if [ -z "$NTW_RELOAD" ]; then
 	# bindings inherit ntw's environment, not this script's.
 	# GTK programs that need X11 itself, such as surf, also want
 	#   env -u WAYLAND_DISPLAY GDK_BACKEND=x11 surf
-	# xwayland-satellite :0 &
-	# c setenv DISPLAY :0
-	# systemctl --user set-environment DISPLAY=:0
-	# dbus-update-activation-environment --systemd DISPLAY=:0
+	# Only when it is installed: DISPLAY with no X server behind it makes
+	# programs that can use either X11 or Wayland try X11 and fail.
+	if command -v xwayland-satellite >/dev/null; then
+		xwayland-satellite :0 &
+		c setenv DISPLAY :0
+		systemctl --user set-environment DISPLAY=:0
+		dbus-update-activation-environment --systemd DISPLAY=:0
+	fi
 fi
 
 # Keep this at the end. ntw itself shows nothing when the init file has
