@@ -36,6 +36,8 @@ func init() {
 		"rule":                {"rule [app_id=REGEXP] [title=REGEXP] floating|tab|fullscreen|workspace N", cmdRule},
 		"rules":               {"rules", cmdRules},
 		"spawn":               {"spawn SHELL-COMMAND", cmdSpawn},
+		"setenv":              {"setenv NAME VALUE", cmdSetenv},
+		"unsetenv":            {"unsetenv NAME", cmdUnsetenv},
 		"tab":                 {"tab next|prev|move left|move right|move workspace N", cmdTab},
 		"workspace":           {"workspace N|next|prev | workspace N name [NAME]", cmdWorkspace},
 		"fullscreen":          {"fullscreen [toggle|enable|disable]", cmdFullscreen},

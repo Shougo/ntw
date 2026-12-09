@@ -9,8 +9,11 @@ fullscreen window at a time, with tabs.
 
 Status: work in progress.
 
-XWayland is not supported (yet): only native Wayland clients run. ntw
-unsets `DISPLAY`, so X11-only applications fail to start.
+ntw has no built-in XWayland. X11 applications run through
+[xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite):
+start it from the init file and set `DISPLAY` with `ntwctl setenv` (see
+examples/init). Without it, ntw unsets `DISPLAY`, and X11-only
+applications fail to start.
 
 ## Install
 

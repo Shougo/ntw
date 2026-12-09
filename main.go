@@ -54,8 +54,10 @@ func main() {
 		os.Setenv("NTW_PARENT_WAYLAND_DISPLAY", parent)
 	}
 	os.Setenv("WAYLAND_DISPLAY", sock)
-	// ntw has no XWayland yet. Without this, clients inherit DISPLAY from
-	// the parent session and open their windows there instead.
+	// ntw starts no X server itself. Without this, clients inherit
+	// DISPLAY from the parent session and open their windows there
+	// instead. To run X11 programs, start xwayland-satellite from the
+	// init file and set DISPLAY with "ntwctl setenv".
 	os.Unsetenv("DISPLAY")
 	// Login managers set these from ntw.desktop, but not all do, and a
 	// session started from a TTY has none. xdg-desktop-portal picks its

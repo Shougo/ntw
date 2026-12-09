@@ -87,6 +87,17 @@ if [ -z "$NTW_RELOAD" ]; then
 	dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP NTW_SOCK
 
 	mako &
+
+	# X11 programs, through xwayland-satellite (ntw has no XWayland of
+	# its own). A fixed display number keeps DISPLAY below right.
+	# "export DISPLAY" here would not do: programs started by key
+	# bindings inherit ntw's environment, not this script's.
+	# GTK programs that need X11 itself, such as surf, also want
+	#   env -u WAYLAND_DISPLAY GDK_BACKEND=x11 surf
+	# xwayland-satellite :0 &
+	# c setenv DISPLAY :0
+	# systemctl --user set-environment DISPLAY=:0
+	# dbus-update-activation-environment --systemd DISPLAY=:0
 fi
 
 # Keep this at the end. ntw itself shows nothing when the init file has

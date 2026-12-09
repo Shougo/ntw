@@ -94,6 +94,15 @@ check "the init file's bindings are there" sh -c 'ntwctl bindings | grep -q "^--
 check "the init file's rule is there" sh -c 'ntwctl rules | grep -q "app_id=^\$ title=^\$ floating"'
 refuse "unknown commands are refused" ntwctl frobnicate
 
+# setenv reaches programs that ntw spawns, and unsetenv takes it back.
+check "setenv" ntwctl setenv NTW_SMOKE_VAR 'a b'
+check "spawn sees it" ntwctl spawn "printf %s \"\$NTW_SMOKE_VAR\" > '$dir/env1'"
+if wait_for 5 grep -qx 'a b' "$dir/env1"; then pass "the value arrived"; else fail "the value arrived: $(cat "$dir/env1" 2>&1)"; fi
+check "unsetenv" ntwctl unsetenv NTW_SMOKE_VAR
+check "spawn no longer sees it" ntwctl spawn "printf %s \"\${NTW_SMOKE_VAR-unset}\" > '$dir/env2'"
+if wait_for 5 grep -qx unset "$dir/env2"; then pass "the value is gone"; else fail "the value is gone: $(cat "$dir/env2" 2>&1)"; fi
+refuse "WAYLAND_DISPLAY cannot be changed" ntwctl setenv WAYLAND_DISPLAY wayland-9
+
 # A window maps.
 check "spawn foot" ntwctl spawn foot
 if wait_for 15 grep -q 'map: app_id="foot"' "$log"; then
