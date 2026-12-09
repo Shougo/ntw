@@ -61,7 +61,9 @@ func cmdOutput(s *Server, args []string) (string, error) {
 }
 
 // listOutputs describes each output on a line: name, size in pixels,
-// scale, power, and whether windows are shown on it.
+// position in the layout ("at X,Y", left out for an output that is not in
+// the layout, such as a disabled one), scale, power, and whether windows
+// are shown on it.
 func (s *Server) listOutputs() string {
 	var lines []string
 	for _, o := range s.outputs {
@@ -69,9 +71,12 @@ func (s *Server) listOutputs() string {
 		if o.wlr.enabled {
 			power = "on"
 		}
-		x, y, _, _ := o.box()
-		line := fmt.Sprintf("%s %dx%d at %d,%d scale %g power %s", C.GoString(o.wlr.name),
-			int(o.wlr.width), int(o.wlr.height), x, y, float64(o.wlr.scale), power)
+		at := ""
+		if lo := C.wlr_output_layout_get(s.layout, o.wlr); lo != nil {
+			at = fmt.Sprintf(" at %d,%d", int(lo.x), int(lo.y))
+		}
+		line := fmt.Sprintf("%s %dx%d%s scale %g power %s", C.GoString(o.wlr.name),
+			int(o.wlr.width), int(o.wlr.height), at, float64(o.wlr.scale), power)
 		if o.disabled {
 			line += " disabled"
 		}

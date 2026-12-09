@@ -122,6 +122,7 @@ if command -v grim >/dev/null; then
 fi
 check "disable an output" ntwctl output "$L" disable
 check "$R moved to 0,0" sh -c "ntwctl output | grep '^$R ' | grep -q 'at 0,0'"
+check "$L has no position" sh -c "ntwctl output | grep '^$L ' | grep -q disabled && ! ntwctl output | grep '^$L ' | grep -q ' at '"
 check "the tabs moved to $R" sh -c "ntwctl output | grep '^$R ' | grep -q primary"
 if command -v grim >/dev/null; then
 	check "capture the remaining output" grim -o "$R" "$dir/after.png"
