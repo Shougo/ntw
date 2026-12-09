@@ -81,3 +81,9 @@ if [ -z "$NTW_RELOAD" ]; then
 
 	mako &
 fi
+
+# ntw shows nothing when the init file has run again; say so. Errors
+# from ntwctl are in the journal: journalctl -t ntw
+if [ -n "$NTW_RELOAD" ]; then
+	notify-send ntw "init reloaded"
+fi
