@@ -84,6 +84,10 @@ type Server struct {
 
 	views map[*C.struct_wlr_xdg_toplevel]*xdgView
 
+	// Window lists for other programs (rofi -show window, taskbars).
+	toplevelMgr  *C.struct_wlr_foreign_toplevel_manager_v1
+	toplevelList *C.struct_wlr_ext_foreign_toplevel_list_v1
+
 	status       *statusCommand // nil without "bar status-command"
 	statusBlocks []bar.Block
 

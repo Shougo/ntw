@@ -78,6 +78,8 @@ type xdgView struct {
 	sizeSent    sizeRequest
 
 	sigs listeners
+	// The window in other programs' window lists, while it is mapped.
+	listed listedToplevel
 }
 
 func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
@@ -119,9 +121,11 @@ func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
 		if o := s.pinTarget(v.tl.requested.fullscreen_output); v.fullscreen && o != nil {
 			s.pin(v, o)
 		}
+		v.listed.add(v)
 	})
 	v.sigs.on(&surf.events.unmap, func(unsafe.Pointer) {
 		debugf("unmap: app_id=%q", v.AppID())
+		v.listed.remove()
 		s.removeView(v)
 	})
 	v.sigs.on(&surf.events.commit, func(unsafe.Pointer) { v.handleCommit() })
@@ -191,8 +195,14 @@ func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
 	})
 
 	// The bar shows the title (or the app_id when there is no title).
-	v.sigs.on(&tl.events.set_title, func(unsafe.Pointer) { s.updateBar() })
-	v.sigs.on(&tl.events.set_app_id, func(unsafe.Pointer) { s.updateBar() })
+	v.sigs.on(&tl.events.set_title, func(unsafe.Pointer) {
+		v.listed.update(v)
+		s.updateBar()
+	})
+	v.sigs.on(&tl.events.set_app_id, func(unsafe.Pointer) {
+		v.listed.update(v)
+		s.updateBar()
+	})
 }
 
 func (v *xdgView) handleCommit() {
@@ -249,6 +259,7 @@ func (v *xdgView) handleCommit() {
 func (v *xdgView) handleDestroy() {
 	debugf("destroy: app_id=%q", v.AppID())
 	v.sigs.removeAll()
+	v.listed.remove()
 	delete(v.s.views, v.tl)
 	// Normally unmap already removed it; this covers a destroy without
 	// unmap.
@@ -297,6 +308,7 @@ func (v *xdgView) Activate(active bool) {
 	if v.tl.base.initialized {
 		C.wlr_xdg_toplevel_set_activated(v.tl, C.bool(active))
 	}
+	v.listed.setActivated(active)
 }
 
 func (v *xdgView) SetVisible(visible bool) {
@@ -486,6 +498,7 @@ func (v *xdgView) SetFullscreen(on bool) {
 	v.fullscreen = on
 	// This also schedules the configure the request needs.
 	C.wlr_xdg_toplevel_set_fullscreen(v.tl, C.bool(on))
+	v.listed.setFullscreen(on)
 }
 
 // xdgPopup is a menu or tooltip. It is drawn in its parent's scene tree, so
