@@ -227,6 +227,9 @@ func (v *xdgView) handleCommit() {
 				}
 			}
 		}
+		if v.s.cursor != nil && bool(v.tl.base.surface.mapped) {
+			v.s.cursor.enterIfUncovered()
+		}
 		return
 	}
 	// Dialogs and the like float; the first configure lets them pick

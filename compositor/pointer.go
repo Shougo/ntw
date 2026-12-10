@@ -300,6 +300,26 @@ func (c *cursor) pointerMoved(timeMsec C.uint32_t) {
 	C.wlr_seat_pointer_notify_motion(c.s.seat, timeMsec, C.double(sx), C.double(sy))
 }
 
+// enterIfUncovered sends enter to the surface under the pointer when it
+// does not have the pointer focus yet, though the pointer did not move: a
+// window that mapped or grew under a still pointer. arrange already does
+// this at map, but at that point the new buffer is not in the scene yet
+// (the map signal comes before the commit signal that the scene listens
+// to), so the window got no enter until the pointer moved, and could not
+// set or hide its pointer image (wl_pointer.set_cursor needs the enter
+// serial). Called after a window's commit, once the scene has its buffer.
+func (c *cursor) enterIfUncovered() {
+	ps := &c.s.seat.pointer_state
+	if c.mode != grabNone || ps.button_count > 0 || c.s.dragging() || c.s.locked {
+		return
+	}
+	surf, _, _ := c.s.surfaceAt(float64(c.wlr.x), float64(c.wlr.y))
+	if surf == nil || surf == ps.focused_surface {
+		return
+	}
+	c.pointerMoved(nowMsec())
+}
+
 // surfaceAt returns the client surface at layout coordinates (lx, ly) and
 // the position inside it. Hidden tabs are disabled scene nodes, so only the
 // current tab and its popups can be found.
