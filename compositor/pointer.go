@@ -29,6 +29,11 @@ type cursor struct {
 	grabEdges    uint32
 	grabButton   uint32 // the button that started it; 0: any (a client's request)
 
+	// focusX, focusY is where the surface with the pointer focus has
+	// its origin, in layout coordinates. While a button is held, motion
+	// goes to that surface relative to it, even outside it.
+	focusX, focusY float64
+
 	sigs listeners
 }
 
@@ -86,6 +91,11 @@ func newCursor(s *Server) *cursor {
 				return
 			}
 			C.wlr_seat_pointer_notify_button(s.seat, ev.time_msec, ev.button, ev.state)
+			if s.seat.pointer_state.button_count == 0 {
+				// The implicit grab ends: the surface now under the
+				// pointer gets the focus.
+				c.pointerMoved(ev.time_msec)
+			}
 			return
 		}
 		if c.mode != grabNone || c.startGrab(uint32(ev.button)) {
@@ -254,6 +264,18 @@ func (c *cursor) pointerMoved(timeMsec C.uint32_t) {
 		c.dragged()
 		return
 	}
+	ps := &c.s.seat.pointer_state
+	if ps.button_count > 0 && ps.focused_surface != nil && !c.s.dragging() {
+		// Implicit grab, as Wayland asks: while a button is held, the
+		// surface it was pressed on keeps the pointer focus and gets
+		// motion even outside itself (negative or past its size), so
+		// that a selection dragged past a window's edge can scroll.
+		// Without this, the focus moved to whatever was under the
+		// pointer, and the client took the leave as a release.
+		C.wlr_seat_pointer_notify_motion(c.s.seat, timeMsec,
+			C.double(float64(c.wlr.x)-c.focusX), C.double(float64(c.wlr.y)-c.focusY))
+		return
+	}
 	c.s.moveDragIcon()
 	c.s.dragHover(int(c.wlr.x), int(c.wlr.y))
 	// Over a floating window's border: show where it would resize. Not
@@ -273,6 +295,7 @@ func (c *cursor) pointerMoved(timeMsec C.uint32_t) {
 		// The client sets its own image on enter.
 		c.image = ""
 	}
+	c.focusX, c.focusY = float64(c.wlr.x)-sx, float64(c.wlr.y)-sy
 	C.wlr_seat_pointer_notify_enter(c.s.seat, surf, C.double(sx), C.double(sy))
 	C.wlr_seat_pointer_notify_motion(c.s.seat, timeMsec, C.double(sx), C.double(sy))
 }
