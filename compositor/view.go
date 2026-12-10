@@ -206,6 +206,9 @@ func (v *xdgView) handleRequestFullscreen() {
 }
 
 func (v *xdgView) handleCommit() {
+	if surf := v.tl.base.surface; v.s.lat != nil && surf.current.committed&C.WLR_SURFACE_STATE_BUFFER != 0 {
+		v.s.lat.commit(unsafe.Pointer(surf), v.AppID())
+	}
 	if !v.tl.base.initial_commit {
 		// A tab smaller than its area stays centered as its size changes.
 		if !v.floating && v.area.w > 0 {

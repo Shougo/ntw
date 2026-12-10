@@ -46,6 +46,7 @@ func init() {
 		"close":               {"close", cmdClose},
 		"exit":                {"exit", cmdExit},
 		"reload":              {"reload", cmdReload},
+		"latency":             {"latency start FILE | latency stop", cmdLatency},
 	}
 }
 
@@ -164,4 +165,29 @@ func cmdExit(s *Server, _ []string) (string, error) {
 func cmdReload(s *Server, _ []string) (string, error) {
 	s.reload()
 	return "", nil
+}
+
+// cmdLatency starts or stops measuring input latency into a file (see
+// latencyLog).
+func cmdLatency(s *Server, args []string) (string, error) {
+	switch {
+	case len(args) == 2 && args[0] == "start":
+		if s.lat != nil {
+			return "", fmt.Errorf("already measuring; stop first")
+		}
+		f, err := os.Create(args[1])
+		if err != nil {
+			return "", err
+		}
+		s.lat = newLatencyLog(f)
+		return "", nil
+	case len(args) == 1 && args[0] == "stop":
+		if s.lat == nil {
+			return "", fmt.Errorf("not measuring")
+		}
+		l := s.lat
+		s.lat = nil
+		return l.close()
+	}
+	return "", fmt.Errorf("want start FILE or stop")
 }

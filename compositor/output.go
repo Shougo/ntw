@@ -364,6 +364,12 @@ func (s *Server) handleNewOutput(wlrOutput *C.struct_wlr_output) {
 
 	o := &output{s: s, wlr: wlrOutput, name: name}
 	o.sigs.on(&wlrOutput.events.frame, func(unsafe.Pointer) { o.handleFrame() })
+	o.sigs.on(&wlrOutput.events.present, func(data unsafe.Pointer) {
+		if s.lat != nil {
+			ev := (*C.struct_wlr_output_event_present)(data)
+			s.lat.present(uint32(ev.commit_seq), bool(ev.presented))
+		}
+	})
 	o.sigs.on(&wlrOutput.events.request_state, func(data unsafe.Pointer) {
 		// The nested backend asks for a new size when its window is
 		// resized. It does not stop ntw as a modeset on DRM does, so
@@ -432,7 +438,11 @@ func (o *output) handleFrame() {
 	if o.scene == nil {
 		return
 	}
+	seq := o.wlr.commit_seq
 	C.wlr_scene_output_commit(o.scene, nil)
+	if o.s.lat != nil && o.wlr.commit_seq != seq {
+		o.s.lat.outputCommitted(uint32(o.wlr.commit_seq))
+	}
 
 	var now C.struct_timespec
 	C.clock_gettime(C.CLOCK_MONOTONIC, &now)

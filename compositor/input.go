@@ -145,6 +145,13 @@ func (k *keyboard) handleKey(ev *C.struct_wlr_keyboard_key_event) {
 	}
 	// Bindings come first; other keys go to the input method while it
 	// grabs the keyboard, as in sway.
+	if s.lat != nil && ev.state == C.WL_KEYBOARD_KEY_STATE_PRESSED {
+		path := "direct"
+		if s.ime.grabFor(k) != nil {
+			path = "ime"
+		}
+		s.lat.key(unsafe.Pointer(s.seat.keyboard_state.focused_surface), path)
+	}
 	if g := s.ime.grabFor(k); g != nil {
 		C.wlr_input_method_keyboard_grab_v2_set_keyboard(g, k.kb)
 		C.wlr_input_method_keyboard_grab_v2_send_key(g, ev.time_msec, ev.keycode, C.uint32_t(ev.state))

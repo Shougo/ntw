@@ -181,3 +181,17 @@ With H.264, set `mode=interactive` under `[performance.latency]` in
 `/etc/wrdp/wrdp.ini` (the default in the packages in `contrib`). In the
 default "balanced" mode wrdp holds back a small change such as a typed
 character for a few frames, so typing lags a little.
+
+## Measuring input latency
+
+```sh
+ntwctl latency start "$PWD/latency.tsv"   # an absolute path: ntw writes it
+ntwctl latency stop
+```
+
+In between, ntw records for each key press how many milliseconds later
+the focused window drew its answer (`commit_ms`), ntw drew the frame
+(`submit_ms`), and it reached the screen (`present_ms`). A blinking cursor
+counts as an answer too, so turn blinking off first.
+[dtty](https://github.com/Shougo/dtty)'s `scripts/bench/latency.sh` compares
+terminals this way.

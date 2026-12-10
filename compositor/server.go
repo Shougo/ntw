@@ -68,6 +68,8 @@ type Server struct {
 	lockAbandoned bool
 
 	ime *imeRelay
+	// lat measures input latency while "ntwctl latency start" runs.
+	lat *latencyLog
 	// started is set once the backend has found the outputs there at
 	// startup.
 	started bool
