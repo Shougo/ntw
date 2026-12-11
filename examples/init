@@ -60,6 +60,10 @@ c bind --inhibited mod+Shift+Escape shortcuts-inhibitor toggle
 # set again on every reload. From the sway config: windows with neither
 # app_id nor title (splash screens, helpers) float.
 c rule app_id=^$ title=^$ floating
+# File choosers and other dialogs of xdg-desktop-portal-gtk float too:
+# some apps (Electron ones such as Claude) do not give the portal their
+# window as the parent, so ntw cannot tell these are dialogs.
+c rule app_id=^xdg-desktop-portal-gtk$ floating
 # c rule app_id=^firefox$ workspace 2
 # c workspace 2 name web
 
