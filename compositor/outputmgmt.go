@@ -81,16 +81,17 @@ func (s *Server) handleOutputConfig(cfg *C.struct_wlr_output_configuration_v1, t
 	}
 }
 
-// headPlan is what a configuration asks of one output: the part ntw
-// checks itself before handing the rest to the backend.
+// headPlan is what a configuration, or "output NAME enable|disable",
+// asks of one output: the part ntw checks itself before handing the rest
+// to the backend.
 type headPlan struct {
 	name    string
 	enabled bool
-	scale   float64
+	scale   float64 // 0: left as it is
 }
 
-// checkOutputPlan refuses a configuration that leaves no output in use,
-// or sets a scale "output NAME scale" would refuse.
+// checkOutputPlan refuses a plan that leaves no output in use, or sets a
+// scale "output NAME scale" would refuse.
 func checkOutputPlan(heads []headPlan) error {
 	used := 0
 	for _, h := range heads {
@@ -98,7 +99,7 @@ func checkOutputPlan(heads []headPlan) error {
 			continue
 		}
 		used++
-		if h.scale < minScale || h.scale > maxScale {
+		if h.scale != 0 && (h.scale < minScale || h.scale > maxScale) {
 			return fmt.Errorf("output %s: scale %g is outside %g to %g",
 				h.name, h.scale, minScale, maxScale)
 		}

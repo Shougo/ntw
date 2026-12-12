@@ -173,19 +173,20 @@ func (s *Server) updatePrimary() {
 func (s *Server) enableOutputs(c outputCommand) error {
 	on := *c.enable
 	var targets []*output
-	usable := 0
+	var plans []headPlan
 	for _, o := range s.outputs {
+		p := headPlan{name: o.name, enabled: !o.disabled}
 		if c.matches(o.name) {
 			targets = append(targets, o)
-		} else if !o.disabled {
-			usable++
+			p.enabled = on
 		}
+		plans = append(plans, p)
 	}
 	if len(targets) == 0 {
 		return fmt.Errorf("no output named %q", c.target)
 	}
-	if !on && usable == 0 {
-		return fmt.Errorf("refusing to disable every output")
+	if err := checkOutputPlan(plans); err != nil {
+		return err
 	}
 	for _, o := range targets {
 		if o.disabled == !on {

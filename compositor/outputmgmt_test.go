@@ -18,6 +18,7 @@ func TestCheckOutputPlan(t *testing.T) {
 		{"no output", nil, false},
 		{"scale too small", []headPlan{{"eDP-1", true, 0.25}}, false},
 		{"scale too large", []headPlan{{"eDP-1", true, 5}}, false},
+		{"scale left as it is (output NAME enable)", []headPlan{{"eDP-1", true, 0}}, true},
 	} {
 		if err := checkOutputPlan(tc.heads); (err == nil) != tc.ok {
 			t.Errorf("%s: checkOutputPlan = %v", tc.name, err)
