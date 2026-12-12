@@ -119,20 +119,16 @@ func scaleFor(scales map[string]float64, name string) float64 {
 
 // pickPrimary returns the name of the output to show the tabs and bars
 // on, among the usable ones (on and not disabled): the preferred one,
-// else the current one, else a laptop's built-in screen, else the first
+// else a laptop's built-in screen, else the current one, else the first
 // by name, so the choice does not depend on the order outputs were found
-// in. "" when none is usable. By name alone, HDMI-A-1 would come before
-// eDP-1 and take the tabs when the session starts with a monitor plugged
-// in.
+// in. "" when none is usable. The built-in screen comes before the
+// current output so that the tabs come back to it when it is enabled
+// again (the lid is opened); and by name alone, HDMI-A-1 would come
+// before eDP-1 and take the tabs when the session starts with a monitor
+// plugged in.
 func pickPrimary(usable []string, preferred, current string) string {
 	if slices.Contains(usable, preferred) {
 		return preferred
-	}
-	if slices.Contains(usable, current) {
-		return current
-	}
-	if len(usable) == 0 {
-		return ""
 	}
 	var builtIn []string
 	for _, name := range usable {
@@ -142,6 +138,12 @@ func pickPrimary(usable []string, preferred, current string) string {
 	}
 	if len(builtIn) > 0 {
 		return slices.Min(builtIn)
+	}
+	if slices.Contains(usable, current) {
+		return current
+	}
+	if len(usable) == 0 {
+		return ""
 	}
 	return slices.Min(usable)
 }

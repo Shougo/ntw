@@ -95,12 +95,14 @@ func TestPickPrimary(t *testing.T) {
 		preferred, current string
 		want               string
 	}{
-		{both, "HDMI-A-1", "eDP-1", "HDMI-A-1"},           // the preferred one, once plugged in
-		{[]string{"eDP-1"}, "HDMI-A-1", "eDP-1", "eDP-1"}, // preferred not plugged in
-		{both, "", "eDP-1", "eDP-1"},                      // no preference: stay
-		{[]string{"HDMI-A-1"}, "", "eDP-1", "HDMI-A-1"},   // current disabled: move
-		{both, "", "", "eDP-1"},                           // built-in screen first
-		{[]string{"HDMI-A-1", "DP-1"}, "", "", "DP-1"},    // else first by name
+		{both, "HDMI-A-1", "eDP-1", "HDMI-A-1"},                    // the preferred one, once plugged in
+		{[]string{"eDP-1"}, "HDMI-A-1", "eDP-1", "eDP-1"},          // preferred not plugged in
+		{both, "", "eDP-1", "eDP-1"},                               // no preference: stay
+		{[]string{"HDMI-A-1"}, "", "eDP-1", "HDMI-A-1"},            // current disabled: move
+		{both, "", "HDMI-A-1", "eDP-1"},                            // built-in enabled again: back
+		{[]string{"HDMI-A-1", "DP-1"}, "", "HDMI-A-1", "HDMI-A-1"}, // no built-in: stay
+		{both, "", "", "eDP-1"},                                    // built-in screen first
+		{[]string{"HDMI-A-1", "DP-1"}, "", "", "DP-1"},             // else first by name
 		{[]string{"DP-1", "LVDS-1"}, "", "", "LVDS-1"},
 		{nil, "eDP-1", "eDP-1", ""},
 	} {
