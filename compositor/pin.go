@@ -36,7 +36,7 @@ func (s *Server) pin(v View, o *output) {
 	}
 	s.ws.remove(v)
 	o.pinned = v
-	debugf("pin: app_id=%q on %s", v.AppID(), C.GoString(o.wlr.name))
+	debugf("pin: app_id=%q on %s", v.AppID(), o.name)
 	v.SetFullscreen(true)
 	s.placePinned(o)
 	s.showCurrent()

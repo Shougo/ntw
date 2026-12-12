@@ -129,7 +129,7 @@ func (s *Server) applyOutputConfig(cfg *C.struct_wlr_output_configuration_v1, te
 			return fmt.Errorf("an output in the configuration is gone")
 		}
 		plans[i] = headPlan{
-			name:    C.GoString(o.wlr.name),
+			name:    o.name,
 			enabled: bool(h.state.enabled),
 			scale:   float64(h.state.scale),
 		}
@@ -264,7 +264,7 @@ func (s *Server) orderAutoOutputs() {
 	names := make([]string, len(auto))
 	byName := map[string]*output{}
 	for i, o := range auto {
-		names[i] = C.GoString(o.wlr.name)
+		names[i] = o.name
 		byName[names[i]] = o
 	}
 	want := autoOrder(names)

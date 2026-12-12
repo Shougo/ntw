@@ -37,7 +37,7 @@ func cmdOutput(s *Server, args []string) (string, error) {
 	found := false
 	var errs []string
 	for _, o := range s.outputs {
-		name := C.GoString(o.wlr.name)
+		name := o.name
 		if !c.matches(name) {
 			continue
 		}
@@ -75,7 +75,7 @@ func (s *Server) listOutputs() string {
 		if lo := C.wlr_output_layout_get(s.layout, o.wlr); lo != nil {
 			at = fmt.Sprintf(" at %d,%d", int(lo.x), int(lo.y))
 		}
-		line := fmt.Sprintf("%s %dx%d%s scale %g power %s", C.GoString(o.wlr.name),
+		line := fmt.Sprintf("%s %dx%d%s scale %g power %s", o.name,
 			int(o.wlr.width), int(o.wlr.height), at, float64(o.wlr.scale), power)
 		if o.disabled {
 			line += " disabled"
@@ -105,9 +105,9 @@ func (s *Server) applyOutput(o *output, on bool, scale float64) error {
 		}
 	})
 	if !ok {
-		return fmt.Errorf("output %s: the change was refused", C.GoString(o.wlr.name))
+		return fmt.Errorf("output %s: the change was refused", o.name)
 	}
-	log.Printf("ntw: output %s: power %v scale %g", C.GoString(o.wlr.name), on, float64(o.wlr.scale))
+	log.Printf("ntw: output %s: power %v scale %g", o.name, on, float64(o.wlr.scale))
 	s.outputChanged(o)
 	return nil
 }
@@ -140,7 +140,7 @@ func (s *Server) updatePrimary() {
 	var usable []string
 	for _, o := range s.outputs {
 		if !o.disabled {
-			name := C.GoString(o.wlr.name)
+			name := o.name
 			byName[name] = o
 			usable = append(usable, name)
 		}
@@ -151,14 +151,14 @@ func (s *Server) updatePrimary() {
 	// from the current one unless it is the preferred one.
 	cur := ""
 	if s.primary != nil && s.started {
-		cur = C.GoString(s.primary.wlr.name)
+		cur = s.primary.name
 	}
 	p := byName[pickPrimary(usable, s.preferredPrimary, cur)]
 	if p == s.primary {
 		return
 	}
 	if p != nil {
-		log.Printf("ntw: windows now on output %s", C.GoString(p.wlr.name))
+		log.Printf("ntw: windows now on output %s", p.name)
 		// A window pinned there joins the tabs.
 		s.unpin(p)
 	}
@@ -175,7 +175,7 @@ func (s *Server) enableOutputs(c outputCommand) error {
 	var targets []*output
 	usable := 0
 	for _, o := range s.outputs {
-		if c.matches(C.GoString(o.wlr.name)) {
+		if c.matches(o.name) {
 			targets = append(targets, o)
 		} else if !o.disabled {
 			usable++
@@ -255,6 +255,7 @@ var background = [4]C.float{0, 0, 0, 1}
 type output struct {
 	s    *Server
 	wlr  *C.struct_wlr_output
+	name string // wlr.name, such as eDP-1; fixed once the output is announced
 	bg   *C.struct_wlr_scene_rect
 	lo   *C.struct_wlr_output_layout_output
 	sigs listeners
@@ -328,6 +329,7 @@ func (s *Server) commitOutputState(o *C.struct_wlr_output, set func(*C.struct_wl
 
 func (s *Server) handleNewOutput(wlrOutput *C.struct_wlr_output) {
 	C.wlr_output_init_render(wlrOutput, s.allocator, s.renderer)
+	name := C.GoString(wlrOutput.name)
 
 	ok := s.commitOutputState(wlrOutput, func(state *C.struct_wlr_output_state) {
 		C.wlr_output_state_set_enabled(state, true)
@@ -335,15 +337,15 @@ func (s *Server) handleNewOutput(wlrOutput *C.struct_wlr_output) {
 			C.wlr_output_state_set_mode(state, mode)
 		}
 		// A scale set by "output" before this output was plugged in.
-		if f := scaleFor(s.outputScales, C.GoString(wlrOutput.name)); f > 0 {
+		if f := scaleFor(s.outputScales, name); f > 0 {
 			C.wlr_output_state_set_scale(state, C.float(f))
 		}
 	})
 	if !ok {
-		log.Printf("ntw: failed to enable output %s", C.GoString(wlrOutput.name))
+		log.Printf("ntw: failed to enable output %s", name)
 	}
 
-	o := &output{s: s, wlr: wlrOutput}
+	o := &output{s: s, wlr: wlrOutput, name: name}
 	o.sigs.on(&wlrOutput.events.frame, func(unsafe.Pointer) { o.handleFrame() })
 	o.sigs.on(&wlrOutput.events.request_state, func(data unsafe.Pointer) {
 		ev := (*C.struct_wlr_output_event_request_state)(data)
@@ -368,7 +370,7 @@ func (s *Server) handleNewOutput(wlrOutput *C.struct_wlr_output) {
 		C.wlr_xcursor_manager_load(s.cursor.xcmgr, wlrOutput.scale)
 	}
 
-	log.Printf("ntw: output %s added", C.GoString(wlrOutput.name))
+	log.Printf("ntw: output %s added", name)
 	// The new output may be the one chosen for the tabs.
 	s.updatePrimary()
 }
@@ -417,7 +419,7 @@ func (o *output) handleFrame() {
 
 func (o *output) handleDestroy() {
 	s := o.s
-	log.Printf("ntw: output %s removed", C.GoString(o.wlr.name))
+	log.Printf("ntw: output %s removed", o.name)
 	o.sigs.removeAll()
 	o.destroyLayers()
 	if o.lockBg != nil {
