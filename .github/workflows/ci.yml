@@ -27,8 +27,11 @@ jobs:
           go-version-file: go.mod
       - name: Vet
         run: go vet ./...
+      # NTW_TEST_HEADLESS: the tests that start ntw's Server on the
+      # headless backend (compositor/headless_test.go) need the real
+      # wlroots this job has.
       - name: Test
-        run: GOEXPERIMENT=cgocheck2 go test ./...
+        run: NTW_TEST_HEADLESS=1 GOEXPERIMENT=cgocheck2 go test ./...
       - name: Build
         run: go build && go build ./cmd/ntwctl
       - name: Smoke test (headless)

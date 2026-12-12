@@ -7,8 +7,9 @@ import (
 	"testing"
 )
 
-// The tests cannot run NewServer: they link against a stub wlroots. This
-// checks its order in the source instead. Every init* helper registers
+// Linked against a stub wlroots, the tests cannot run NewServer (the
+// headless tests do only with a real one). This checks its order in the
+// source instead. Every init* helper registers
 // listeners on objects NewServer creates earlier; one called before the
 // seat existed (initIME, initDragAndDrop) crashed ntw at startup.
 func TestNewServerInitOrder(t *testing.T) {

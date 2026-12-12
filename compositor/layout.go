@@ -138,7 +138,7 @@ func (s *Server) refocusKeyboard() {
 		}
 	case s.layerFocus != nil:
 		surf = s.layerFocus.ls.surface
-	case s.focused != nil:
+	case s.focused != nil && s.focused.Surface() != nil:
 		surf = s.focused.Surface()
 	default:
 		C.wlr_seat_keyboard_notify_clear_focus(s.seat)

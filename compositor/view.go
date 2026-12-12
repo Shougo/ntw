@@ -19,7 +19,9 @@ type View interface {
 	Configure(area box)
 	Activate(active bool)
 	SetVisible(visible bool)
-	Surface() *C.struct_wlr_surface
+	// Surface is the window's main surface, which gets the keyboard;
+	// nil for none (the tests' windows).
+	Surface() *wlrSurface
 	// Fullscreen reports the view's fullscreen state; SetFullscreen sets
 	// it and tells the client. The size comes with the next Configure.
 	Fullscreen() bool
@@ -51,6 +53,10 @@ type View interface {
 	Urgent() bool
 	SetUrgent(on bool)
 }
+
+// wlrSurface is wlroots' surface, named so that the tests, which cannot
+// use cgo, can implement View.
+type wlrSurface = C.struct_wlr_surface
 
 // xdgView is an xdg-shell toplevel.
 type xdgView struct {
