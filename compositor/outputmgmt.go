@@ -286,23 +286,6 @@ func (s *Server) orderAutoOutputs() {
 	}
 }
 
-// autoOrder returns names in the order outputs are placed left to
-// right: the built-in screens first, as they come first for the tabs,
-// then the others, each by name.
-func autoOrder(names []string) []string {
-	out := slices.Clone(names)
-	slices.SortStableFunc(out, func(a, b string) int {
-		if ba, bb := isBuiltIn(a), isBuiltIn(b); ba != bb {
-			if ba {
-				return -1
-			}
-			return 1
-		}
-		return cmp.Compare(a, b)
-	})
-	return out
-}
-
 // removeFromLayout takes o out of the layout, so the pointer does not
 // wander onto it; a window pinned there goes back to the tabs.
 func (s *Server) removeFromLayout(o *output) {

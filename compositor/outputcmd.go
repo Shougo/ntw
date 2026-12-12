@@ -1,6 +1,7 @@
 package compositor
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
@@ -130,22 +131,33 @@ func pickPrimary(usable []string, preferred, current string) string {
 	if slices.Contains(usable, preferred) {
 		return preferred
 	}
-	var builtIn []string
-	for _, name := range usable {
-		if isBuiltIn(name) {
-			builtIn = append(builtIn, name)
-		}
-	}
-	if len(builtIn) > 0 {
-		return slices.Min(builtIn)
-	}
-	if slices.Contains(usable, current) {
-		return current
-	}
 	if len(usable) == 0 {
 		return ""
 	}
-	return slices.Min(usable)
+	// The order outputs are placed in, left to right: built-in screens
+	// first, then by name.
+	first := autoOrder(usable)[0]
+	if !isBuiltIn(first) && slices.Contains(usable, current) {
+		return current
+	}
+	return first
+}
+
+// autoOrder returns names in the order outputs are placed left to
+// right: the built-in screens first, as they come first for the tabs,
+// then the others, each by name.
+func autoOrder(names []string) []string {
+	out := slices.Clone(names)
+	slices.SortStableFunc(out, func(a, b string) int {
+		if ba, bb := isBuiltIn(a), isBuiltIn(b); ba != bb {
+			if ba {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(a, b)
+	})
+	return out
 }
 
 // isBuiltIn says whether the output named name is a laptop's own screen,
