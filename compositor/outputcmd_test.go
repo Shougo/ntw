@@ -99,7 +99,9 @@ func TestPickPrimary(t *testing.T) {
 		{[]string{"eDP-1"}, "HDMI-A-1", "eDP-1", "eDP-1"}, // preferred not plugged in
 		{both, "", "eDP-1", "eDP-1"},                      // no preference: stay
 		{[]string{"HDMI-A-1"}, "", "eDP-1", "HDMI-A-1"},   // current disabled: move
-		{both, "", "", "HDMI-A-1"},                        // first by name
+		{both, "", "", "eDP-1"},                           // built-in screen first
+		{[]string{"HDMI-A-1", "DP-1"}, "", "", "DP-1"},    // else first by name
+		{[]string{"DP-1", "LVDS-1"}, "", "", "LVDS-1"},
 		{nil, "eDP-1", "eDP-1", ""},
 	} {
 		if got := pickPrimary(c.usable, c.preferred, c.current); got != c.want {

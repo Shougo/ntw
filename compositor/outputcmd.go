@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // "output" commands, like sway's:
@@ -118,8 +119,11 @@ func scaleFor(scales map[string]float64, name string) float64 {
 
 // pickPrimary returns the name of the output to show the tabs and bars
 // on, among the usable ones (on and not disabled): the preferred one,
-// else the current one, else the first by name so the choice does not
-// depend on the order outputs were found in. "" when none is usable.
+// else the current one, else a laptop's built-in screen, else the first
+// by name, so the choice does not depend on the order outputs were found
+// in. "" when none is usable. By name alone, HDMI-A-1 would come before
+// eDP-1 and take the tabs when the session starts with a monitor plugged
+// in.
 func pickPrimary(usable []string, preferred, current string) string {
 	if slices.Contains(usable, preferred) {
 		return preferred
@@ -130,5 +134,26 @@ func pickPrimary(usable []string, preferred, current string) string {
 	if len(usable) == 0 {
 		return ""
 	}
+	var builtIn []string
+	for _, name := range usable {
+		if isBuiltIn(name) {
+			builtIn = append(builtIn, name)
+		}
+	}
+	if len(builtIn) > 0 {
+		return slices.Min(builtIn)
+	}
 	return slices.Min(usable)
+}
+
+// isBuiltIn says whether the output named name is a laptop's own screen,
+// by its DRM connector type (eDP, LVDS or DSI), as sway and wlroots tell
+// them apart.
+func isBuiltIn(name string) bool {
+	for _, p := range []string{"eDP-", "LVDS-", "DSI-"} {
+		if strings.HasPrefix(name, p) {
+			return true
+		}
+	}
+	return false
 }
