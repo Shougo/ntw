@@ -318,6 +318,9 @@ func (s *Server) commitOutputState(o *C.struct_wlr_output, set func(*C.struct_wl
 	modeset := state.committed&(C.WLR_OUTPUT_STATE_ENABLED|C.WLR_OUTPUT_STATE_MODE) != 0
 	if modeset && s.seat != nil && s.seat.keyboard_state.focused_surface != nil {
 		C.wlr_seat_keyboard_notify_clear_focus(s.seat)
+		// Events wait in ntw until the event loop runs again: send
+		// the leave now, before the commit stops ntw.
+		C.wl_display_flush_clients(s.display)
 		defer s.refocusKeyboard()
 	}
 	return bool(C.wlr_output_commit_state(o, state))
