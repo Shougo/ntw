@@ -5,11 +5,11 @@ import "C"
 
 import "unsafe"
 
-// View is a window that ntw manages. xdgView implements it for xdg-shell;
-// an XWayland implementation will be added later.
+// View is a window that ntw manages. xdgView implements it for xdg-shell,
+// the only kind of window: X11 applications come through
+// xwayland-satellite, which turns them into xdg-shell windows.
 //
-// The tab, workspace and output logic deals only with View, so adding a new
-// kind of window means adding one implementation of this interface.
+// The tab, workspace and output logic deals only with View.
 type View interface {
 	Title() string
 	AppID() string
