@@ -145,7 +145,7 @@ func (s *Server) updateBar() {
 	}
 	s.syncBarScale()
 	// The bars sit inside the area layer surfaces leave free.
-	x, y, w, h := s.primary.usableBox()
+	a := s.primary.usableBox()
 
 	cur, _ := s.ws.current().current()
 	tabs := make([]bar.Tab, len(s.ws.current().items))
@@ -161,11 +161,11 @@ func (s *Server) updateBar() {
 	if len(tabs) == 0 {
 		C.wlr_scene_node_set_enabled(&b.top.node, false)
 	} else {
-		c := barContent{w: b.px(w), font: b.font, tabs: tabs}
+		c := barContent{w: b.px(a.w), font: b.font, tabs: tabs}
 		if !b.topDrawn.equal(c) && setImage(b.top, bar.Render(c.w, tabs, b.font, bar.DefaultStyle)) {
 			b.topDrawn = c
 		}
-		placeImage(b.top, x, y, w, b.height)
+		placeImage(b.top, a.x, a.y, a.w, b.height)
 	}
 
 	if !b.bottomShown() {
@@ -173,12 +173,12 @@ func (s *Server) updateBar() {
 		return
 	}
 	wss, _ := s.barWorkspaces()
-	c := barContent{w: b.px(w), font: b.font, wss: wss, blocks: slices.Clone(s.statusBlocks)}
+	c := barContent{w: b.px(a.w), font: b.font, wss: wss, blocks: slices.Clone(s.statusBlocks)}
 	if !b.bottomDrawn.equal(c) &&
 		setImage(b.bottom, bar.RenderStatus(c.w, wss, c.blocks, b.font, bar.DefaultStatusStyle)) {
 		b.bottomDrawn = c
 	}
-	placeImage(b.bottom, x, y+h-b.height, w, b.height)
+	placeImage(b.bottom, a.x, a.y+a.h-b.height, a.w, b.height)
 }
 
 // setBarMode applies "bar mode NAME". Windows are resized when the bottom
@@ -249,20 +249,20 @@ func (s *Server) barTargetAt(lx, ly int) (barTarget, bool) {
 	if b == nil || b.font == nil || s.primary == nil || s.locked || s.currentFullscreen() {
 		return barTarget{}, false
 	}
-	x, y, w, h := s.primary.usableBox()
-	if lx < x || lx >= x+w {
+	a := s.primary.usableBox()
+	if lx < a.x || lx >= a.x+a.w {
 		return barTarget{}, false
 	}
 	switch {
-	case ly >= y && ly < y+b.height && len(s.ws.current().items) > 0:
+	case ly >= a.y && ly < a.y+b.height && len(s.ws.current().items) > 0:
 		// The bars are laid out in image pixels.
-		if i := bar.TabAt(b.px(w), len(s.ws.current().items), b.px(lx-x)); i >= 0 {
+		if i := bar.TabAt(b.px(a.w), len(s.ws.current().items), b.px(lx-a.x)); i >= 0 {
 			return barTarget{tab: i + 1}, true
 		}
 		return barTarget{}, true
-	case b.bottomShown() && ly >= y+h-b.height && ly < y+h:
+	case b.bottomShown() && ly >= a.y+a.h-b.height && ly < a.y+a.h:
 		wss, ns := s.barWorkspaces()
-		if i := bar.WorkspaceAt(b.px(lx-x), wss, b.font); i >= 0 {
+		if i := bar.WorkspaceAt(b.px(lx-a.x), wss, b.font); i >= 0 {
 			return barTarget{workspace: ns[i]}, true
 		}
 		return barTarget{}, true

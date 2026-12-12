@@ -122,9 +122,9 @@ func (sl *sessionLock) addSurface(ls *C.struct_wlr_session_lock_surface_v1) {
 
 // place puts the surface over its output and gives it the output's size.
 func (lsf *lockSurface) place(o *output) {
-	x, y, w, h := o.box()
-	C.wlr_scene_node_set_position(&lsf.tree.node, C.int(x), C.int(y))
-	C.wlr_session_lock_surface_v1_configure(lsf.ls, C.uint32_t(w), C.uint32_t(h))
+	b := o.box()
+	C.wlr_scene_node_set_position(&lsf.tree.node, C.int(b.x), C.int(b.y))
+	C.wlr_session_lock_surface_v1_configure(lsf.ls, C.uint32_t(b.w), C.uint32_t(b.h))
 }
 
 // setLocked hides or shows everything but the lock.
@@ -162,8 +162,7 @@ func (s *Server) paintLock() {
 		if o.lockBg == nil {
 			continue
 		}
-		x, y, w, h := o.box()
-		placeRect(o.lockBg, box{x, y, w, h})
+		placeRect(o.lockBg, o.box())
 		C.wlr_scene_rect_set_color(o.lockBg, color)
 	}
 }

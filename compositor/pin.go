@@ -72,7 +72,6 @@ func (s *Server) placePinned(o *output) {
 	if v == nil {
 		return
 	}
-	x, y, w, h := o.box()
-	v.Configure(x, y, w, h)
+	v.Configure(o.box())
 	v.SetVisible(true)
 }

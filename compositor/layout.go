@@ -15,21 +15,20 @@ import (
 
 // viewBox is the area of the primary output left for windows: everything
 // between the top and bottom bars.
-func (s *Server) viewBox() (x, y, w, h int, ok bool) {
+func (s *Server) viewBox() (box, bool) {
 	if s.primary == nil {
-		return 0, 0, 0, 0, false
+		return box{}, false
 	}
-	x, y, w, h = s.primary.usableBox()
+	a := s.primary.usableBox()
 	top, bottom := s.barHeights()
-	return x, y + top, w, max(h-top-bottom, 1), true
+	return box{a.x, a.y + top, a.w, max(a.h-top-bottom, 1)}, true
 }
 
 // boxFor is the area for v: the whole primary output when v is
 // fullscreen, the area between the bars otherwise.
-func (s *Server) boxFor(v View) (x, y, w, h int, ok bool) {
+func (s *Server) boxFor(v View) (box, bool) {
 	if v.Fullscreen() && s.primary != nil {
-		x, y, w, h = s.primary.box()
-		return x, y, w, h, true
+		return s.primary.box(), true
 	}
 	return s.viewBox()
 }
@@ -44,13 +43,13 @@ func (s *Server) arrange() {
 	// workspaces shows them at the right size at once.
 	s.ws.all(func(v View) {
 		if v.Floating() {
-			if x, y, w, h, ok := s.viewBox(); ok {
-				v.PlaceFloating(box{x, y, w, h})
+			if a, ok := s.viewBox(); ok {
+				v.PlaceFloating(a)
 			}
 			return
 		}
-		if x, y, w, h, ok := s.boxFor(v); ok {
-			v.Configure(x, y, w, h)
+		if a, ok := s.boxFor(v); ok {
+			v.Configure(a)
 		}
 	})
 	for _, o := range s.outputs {
@@ -216,8 +215,8 @@ func (s *Server) setFloating(v View, on bool) {
 		return
 	}
 	w, h := 0, 0
-	if _, _, aw, ah, ok := s.viewBox(); ok && on {
-		w, h = aw/2, ah/2
+	if a, ok := s.viewBox(); ok && on {
+		w, h = a.w/2, a.h/2
 	}
 	v.SetFloating(on, w, h)
 	s.arrange()

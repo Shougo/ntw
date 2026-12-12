@@ -122,8 +122,7 @@ func (s *Server) arrangeLayers(o *output) {
 	if o == nil { // the output is going away
 		return
 	}
-	x, y, w, h := o.box()
-	full := box{x, y, w, h}.wlr()
+	full := o.box().wlr()
 	usable := full
 
 	infos := make([]layerInfo, len(o.layers))

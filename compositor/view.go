@@ -14,9 +14,9 @@ type View interface {
 	Title() string
 	AppID() string
 	Close()
-	// Configure places the view at (x, y) in the layout and asks the
-	// client to use the size w×h.
-	Configure(x, y, w, h int)
+	// Configure places the view at area's top-left corner in the layout
+	// and asks the client to use area's size.
+	Configure(area box)
 	Activate(active bool)
 	SetVisible(visible bool)
 	Surface() *C.struct_wlr_surface
@@ -222,8 +222,8 @@ func (v *xdgView) handleCommit() {
 					nb := anchorBox(*st, v.resizeEdges, int(g.width), int(g.height))
 					v.fx, v.fy = nb.x, nb.y
 				}
-				if x, y, w, h, ok := v.s.viewBox(); ok {
-					v.PlaceFloating(box{x, y, w, h})
+				if a, ok := v.s.viewBox(); ok {
+					v.PlaceFloating(a)
 				}
 			}
 		}
@@ -252,8 +252,8 @@ func (v *xdgView) handleCommit() {
 	}
 	// The first configure is sent whatever the size.
 	v.sizeSent = sizeRequest{}
-	if _, _, w, h, ok := v.s.boxFor(v); ok {
-		v.requestSize(w, h)
+	if a, ok := v.s.boxFor(v); ok {
+		v.requestSize(a.w, a.h)
 	} else {
 		v.requestSize(0, 0)
 	}
@@ -273,11 +273,11 @@ func (v *xdgView) Title() string { return C.GoString(v.tl.title) }
 func (v *xdgView) AppID() string { return C.GoString(v.tl.app_id) }
 func (v *xdgView) Close()        { C.wlr_xdg_toplevel_send_close(v.tl) }
 
-func (v *xdgView) Configure(x, y, w, h int) {
-	v.area = box{x, y, w, h}
+func (v *xdgView) Configure(area box) {
+	v.area = area
 	v.centerInArea()
 	if v.tl.base.initialized {
-		v.requestSize(w, h)
+		v.requestSize(area.w, area.h)
 	}
 }
 
@@ -591,8 +591,8 @@ func (s *Server) unconstrainPopup(p *C.struct_wlr_xdg_popup) {
 	if !ok {
 		return
 	}
-	x, y, w, h := s.primary.box()
-	b := box{x - sx, y - sy, w, h}.wlr()
+	a := s.primary.box()
+	b := box{a.x - sx, a.y - sy, a.w, a.h}.wlr()
 	C.wlr_xdg_popup_unconstrain_from_box(p, &b)
 }
 

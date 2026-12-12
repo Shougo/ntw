@@ -394,32 +394,31 @@ func (s *Server) handleNewOutput(wlrOutput *C.struct_wlr_output) {
 
 // usableBox is the part of the output that layer surfaces with an
 // exclusive zone leave free: the space for the bars and windows.
-func (o *output) usableBox() (x, y, w, h int) {
+func (o *output) usableBox() box {
 	if u := o.usable; u.w > 0 && u.h > 0 {
-		return u.x, u.y, u.w, u.h
+		return u
 	}
 	return o.box()
 }
 
 // box returns the output's position in the layout and its size.
-func (o *output) box() (x, y, w, h int) {
+func (o *output) box() box {
 	// Read the position from the layout each time: it moves when another
 	// output is added, removed or disabled.
 	lo := C.wlr_output_layout_get(o.s.layout, o.wlr)
 	if lo == nil { // disabled: not in the layout
-		return 0, 0, 0, 0
+		return box{}
 	}
 	var cw, ch C.int
 	C.wlr_output_effective_resolution(o.wlr, &cw, &ch)
-	return int(lo.x), int(lo.y), int(cw), int(ch)
+	return box{int(lo.x), int(lo.y), int(cw), int(ch)}
 }
 
 func (o *output) resizeBackground() {
 	if o.bg == nil {
 		return
 	}
-	x, y, w, h := o.box()
-	placeRect(o.bg, box{x, y, w, h})
+	placeRect(o.bg, o.box())
 }
 
 func (o *output) handleFrame() {

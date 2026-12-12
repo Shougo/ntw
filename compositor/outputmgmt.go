@@ -217,9 +217,9 @@ func (s *Server) applyOutputConfig(cfg *C.struct_wlr_output_configuration_v1, te
 			log.Printf("ntw: output %s: disabled (wlr-output-management)", plans[i].name)
 			continue
 		}
-		x, y, w, h := o.box()
+		b := o.box()
 		log.Printf("ntw: output %s: %dx%d at %d,%d scale %g (wlr-output-management)",
-			plans[i].name, w, h, x, y, plans[i].scale)
+			plans[i].name, b.w, b.h, b.x, b.y, plans[i].scale)
 		s.outputChanged(o)
 	}
 	s.updatePrimary()
@@ -298,14 +298,12 @@ func (s *Server) removeFromLayout(o *output) {
 // overlapsOthers says whether o covers part of another output in the
 // layout.
 func (s *Server) overlapsOthers(o *output) bool {
-	x, y, w, h := o.box()
-	a := box{x, y, w, h}
+	a := o.box()
 	for _, p := range s.outputs {
 		if p == o || p.lo == nil {
 			continue
 		}
-		px, py, pw, ph := p.box()
-		if a.overlaps(box{px, py, pw, ph}) {
+		if a.overlaps(p.box()) {
 			return true
 		}
 	}
