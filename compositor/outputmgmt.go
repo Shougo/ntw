@@ -164,7 +164,7 @@ func (s *Server) applyOutputConfig(cfg *C.struct_wlr_output_configuration_v1, te
 	var err error
 	done := order[:0:0]
 	for _, i := range order {
-		if !commitOutputState(heads[i].state.output, func(state *C.struct_wlr_output_state) {
+		if !s.commitOutputState(heads[i].state.output, func(state *C.struct_wlr_output_state) {
 			C.wlr_output_head_v1_state_apply(&heads[i].state, state)
 		}) {
 			err = fmt.Errorf("output %s: the configuration was refused", plans[i].name)

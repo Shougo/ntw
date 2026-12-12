@@ -96,7 +96,7 @@ func (s *Server) applyOutput(o *output, on bool, scale float64) error {
 	if !setOn && !setScale {
 		return nil
 	}
-	ok := commitOutputState(o.wlr, func(state *C.struct_wlr_output_state) {
+	ok := s.commitOutputState(o.wlr, func(state *C.struct_wlr_output_state) {
 		if setOn {
 			C.wlr_output_state_set_enabled(state, C.bool(on))
 		}
@@ -301,19 +301,32 @@ func placeRect(r *C.struct_wlr_scene_rect, b box) {
 // commitOutputState commits the changes set makes to a new output state.
 // The state is passed by pointer and filled in by wlroots, so it lives in
 // C memory; it is freed before returning.
-func commitOutputState(o *C.struct_wlr_output, set func(*C.struct_wlr_output_state)) bool {
+//
+// Turning an output on or off or changing its mode (a modeset) can stop
+// ntw for a few hundred milliseconds. Applications repeat a held key by
+// themselves until they hear it was released, so the Enter that ran
+// "ntwctl output eDP-1 disable" in a terminal came out three or four
+// times: blank lines and repeated prompts. During a modeset the window
+// with the keyboard is told it lost it, which stops the repeat, and gets
+// it back afterwards; keys still held then are not repeated.
+func (s *Server) commitOutputState(o *C.struct_wlr_output, set func(*C.struct_wlr_output_state)) bool {
 	state := (*C.struct_wlr_output_state)(C.calloc(1, C.sizeof_struct_wlr_output_state))
 	defer C.free(unsafe.Pointer(state))
 	C.wlr_output_state_init(state)
 	defer C.wlr_output_state_finish(state)
 	set(state)
+	modeset := state.committed&(C.WLR_OUTPUT_STATE_ENABLED|C.WLR_OUTPUT_STATE_MODE) != 0
+	if modeset && s.seat != nil && s.seat.keyboard_state.focused_surface != nil {
+		C.wlr_seat_keyboard_notify_clear_focus(s.seat)
+		defer s.refocusKeyboard()
+	}
 	return bool(C.wlr_output_commit_state(o, state))
 }
 
 func (s *Server) handleNewOutput(wlrOutput *C.struct_wlr_output) {
 	C.wlr_output_init_render(wlrOutput, s.allocator, s.renderer)
 
-	ok := commitOutputState(wlrOutput, func(state *C.struct_wlr_output_state) {
+	ok := s.commitOutputState(wlrOutput, func(state *C.struct_wlr_output_state) {
 		C.wlr_output_state_set_enabled(state, true)
 		if mode := C.wlr_output_preferred_mode(wlrOutput); mode != nil {
 			C.wlr_output_state_set_mode(state, mode)
