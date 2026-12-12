@@ -69,7 +69,9 @@ c rule app_id=^xdg-desktop-portal-gtk$ floating
 
 # Outputs. Names come from "ntwctl output".
 # c output eDP-1 scale 1.25
-# Show the tabs on an external monitor whenever it is plugged in:
+# The tabs are on a laptop's own screen (eDP, LVDS or DSI) when it is on,
+# with a monitor plugged in or not. To show them on an external monitor
+# whenever it is plugged in instead:
 # c output HDMI-A-1 primary
 # Stop using the laptop screen while the lid is closed. Disabling the
 # last output in use is refused, so without a monitor nothing happens.
