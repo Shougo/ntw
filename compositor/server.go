@@ -391,6 +391,7 @@ func (s *Server) destroyPartial() {
 		for _, o := range s.outputs {
 			o.bg = nil
 			o.lockBg = nil
+			o.scene = nil
 		}
 		s.bar = nil // its node is freed with the scene
 		C.wlr_scene_node_destroy(&s.scene.tree.node)

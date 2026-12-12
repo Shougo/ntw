@@ -423,15 +423,14 @@ func (o *output) resizeBackground() {
 }
 
 func (o *output) handleFrame() {
-	sceneOutput := C.wlr_scene_get_scene_output(o.s.scene, o.wlr)
-	if sceneOutput == nil {
+	if o.scene == nil {
 		return
 	}
-	C.wlr_scene_output_commit(sceneOutput, nil)
+	C.wlr_scene_output_commit(o.scene, nil)
 
 	var now C.struct_timespec
 	C.clock_gettime(C.CLOCK_MONOTONIC, &now)
-	C.wlr_scene_output_send_frame_done(sceneOutput, &now)
+	C.wlr_scene_output_send_frame_done(o.scene, &now)
 }
 
 func (o *output) handleDestroy() {
