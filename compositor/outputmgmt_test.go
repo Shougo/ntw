@@ -1,6 +1,9 @@
 package compositor
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestCheckOutputPlan(t *testing.T) {
 	for _, tc := range []struct {
@@ -39,6 +42,21 @@ func TestBoxOverlaps(t *testing.T) {
 		}
 		if got := tc.b.overlaps(edp); got != tc.want {
 			t.Errorf("%v.overlaps(%v) = %v", tc.b, edp, got)
+		}
+	}
+}
+
+func TestAutoOrder(t *testing.T) {
+	for _, tc := range []struct{ in, want []string }{
+		// The lid was closed and opened: eDP-1 was added again last.
+		{[]string{"HDMI-A-1", "eDP-1"}, []string{"eDP-1", "HDMI-A-1"}},
+		{[]string{"eDP-1", "HDMI-A-1"}, []string{"eDP-1", "HDMI-A-1"}},
+		{[]string{"HDMI-A-2", "DP-1", "HDMI-A-1"}, []string{"DP-1", "HDMI-A-1", "HDMI-A-2"}},
+		{[]string{"HEADLESS-2", "HEADLESS-1"}, []string{"HEADLESS-1", "HEADLESS-2"}},
+		{nil, nil},
+	} {
+		if got := autoOrder(tc.in); !slices.Equal(got, tc.want) {
+			t.Errorf("autoOrder(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
 }

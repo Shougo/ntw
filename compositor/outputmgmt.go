@@ -5,8 +5,10 @@ package compositor
 import "C"
 
 import (
+	"cmp"
 	"fmt"
 	"log"
+	"slices"
 	"unsafe"
 )
 
@@ -39,7 +41,7 @@ func (s *Server) initOutputManagement() {
 // updateOutputManager sends the outputs as they are now to the clients
 // of wlr-output-management. wlroots sends only what changed.
 func (s *Server) updateOutputManager() {
-	if s.outputMgr == nil || s.shuttingDown || s.applyingOutputs {
+	if s.outputMgr == nil || s.shuttingDown || s.movingOutputs {
 		return
 	}
 	cfg := C.wlr_output_configuration_v1_create()
@@ -174,7 +176,7 @@ func (s *Server) applyOutputConfig(cfg *C.struct_wlr_output_configuration_v1, te
 	// Then the layout, for the outputs changed: positions, and the
 	// outputs taken into or out of use. The clients hear of it once,
 	// after the last change.
-	s.applyingOutputs = true
+	s.movingOutputs = true
 	var unplaced []*output
 	for _, i := range done {
 		h := heads[i]
@@ -206,7 +208,8 @@ func (s *Server) applyOutputConfig(cfg *C.struct_wlr_output_configuration_v1, te
 			s.addToLayout(o)
 		}
 	}
-	s.applyingOutputs = false
+	s.movingOutputs = false
+	s.layoutChanged()
 	for _, i := range done {
 		o := s.outputs[heads[i].state.output]
 		if o.disabled {
@@ -234,6 +237,70 @@ func (s *Server) addToLayout(o *output) {
 	if !inLayout && o.lo != nil {
 		C.wlr_scene_output_layout_add_output(s.sceneLayout, o.lo, o.scene)
 	}
+	if o.pos == nil {
+		s.orderAutoOutputs()
+	}
+}
+
+// orderAutoOutputs puts the outputs placed automatically in the order
+// autoOrder gives, left to right. wlroots places them in the order they
+// were added: a laptop screen enabled again (the lid opened) went right
+// of the monitor, and at the next login too, as the order the backend
+// finds the outputs in varies.
+func (s *Server) orderAutoOutputs() {
+	var auto []*output
+	for _, o := range s.outputs {
+		if o.lo != nil && o.pos == nil {
+			auto = append(auto, o)
+		}
+	}
+	// The order now, by position.
+	slices.SortFunc(auto, func(a, b *output) int {
+		if c := cmp.Compare(int(a.lo.x), int(b.lo.x)); c != 0 {
+			return c
+		}
+		return cmp.Compare(int(a.lo.y), int(b.lo.y))
+	})
+	names := make([]string, len(auto))
+	byName := map[string]*output{}
+	for i, o := range auto {
+		names[i] = C.GoString(o.wlr.name)
+		byName[names[i]] = o
+	}
+	want := autoOrder(names)
+	if slices.Equal(names, want) {
+		return
+	}
+	// Taken out and added again, each goes to the end of the row.
+	moving := s.movingOutputs
+	s.movingOutputs = true
+	for _, name := range want {
+		o := byName[name]
+		C.wlr_output_layout_remove(s.layout, o.wlr)
+		o.lo = C.wlr_output_layout_add_auto(s.layout, o.wlr)
+		C.wlr_scene_output_layout_add_output(s.sceneLayout, o.lo, o.scene)
+	}
+	s.movingOutputs = moving
+	if !moving {
+		s.layoutChanged()
+	}
+}
+
+// autoOrder returns names in the order outputs are placed left to
+// right: the built-in screens first, as they come first for the tabs,
+// then the others, each by name.
+func autoOrder(names []string) []string {
+	out := slices.Clone(names)
+	slices.SortStableFunc(out, func(a, b string) int {
+		if ba, bb := isBuiltIn(a), isBuiltIn(b); ba != bb {
+			if ba {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(a, b)
+	})
+	return out
 }
 
 // removeFromLayout takes o out of the layout, so the pointer does not

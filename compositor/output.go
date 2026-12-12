@@ -216,7 +216,7 @@ func (s *Server) enableOutputs(c outputCommand) error {
 // left of another one going away left the other's windows and background
 // where it used to be: off its screen, which went black.
 func (s *Server) layoutChanged() {
-	if s.shuttingDown {
+	if s.shuttingDown || s.movingOutputs {
 		return
 	}
 	for _, o := range s.outputs {
@@ -337,9 +337,8 @@ func (s *Server) handleNewOutput(wlrOutput *C.struct_wlr_output) {
 	o.sigs.on(&wlrOutput.events.destroy, func(unsafe.Pointer) { o.handleDestroy() })
 	s.outputs[wlrOutput] = o
 
-	o.lo = C.wlr_output_layout_add_auto(s.layout, wlrOutput)
 	o.scene = C.wlr_scene_output_create(s.scene, wlrOutput)
-	C.wlr_scene_output_layout_add_output(s.sceneLayout, o.lo, o.scene)
+	s.addToLayout(o)
 
 	o.bg = C.wlr_scene_rect_create(&s.scene.tree, 0, 0, &background[0])
 	// Keep the background below the windows created before this output.

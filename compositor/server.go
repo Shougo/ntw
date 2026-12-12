@@ -83,9 +83,11 @@ type Server struct {
 	preferredPrimary string
 	// outputMgr serves wlr-output-management (kanshi, wdisplays).
 	outputMgr *C.struct_wlr_output_manager_v1
-	// applyingOutputs is set while a configuration from outputMgr is
-	// applied, so its clients hear of the result once.
-	applyingOutputs bool
+	// movingOutputs is set while outputs are moved one by one (a
+	// configuration from outputMgr, the order of the outputs): the
+	// windows are placed and outputMgr's clients hear of it once, after
+	// the last move.
+	movingOutputs bool
 
 	views map[*C.struct_wlr_xdg_toplevel]*xdgView
 
