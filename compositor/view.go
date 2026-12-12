@@ -303,6 +303,29 @@ func (v *xdgView) centerInArea() {
 		x, y = a.x, a.y
 	}
 	C.wlr_scene_node_set_position(&v.tree.node, C.int(x), C.int(y))
+	v.clip(true)
+}
+
+// clip cuts a tab down to its window geometry, or removes the cut. A
+// client may draw shadows around the window (Electron apps do, 10px
+// wide); on a tab they would reach into the output next to the primary
+// one. With a second output there, Electron apps were seen to get their
+// buffers back only seconds later and so to stop drawing, as if they
+// ignored input; with the clip they work, as under sway, which clips
+// tiled windows the same way.
+// Popups are left out: they are drawn in the same tree but may extend
+// past the window.
+func (v *xdgView) clip(on bool) {
+	n := C.ntw_surface_tree(v.tree)
+	if n == nil {
+		return
+	}
+	g := v.tl.base.geometry
+	if !on || g.width == 0 || g.height == 0 {
+		C.wlr_scene_subsurface_tree_set_clip(n, nil)
+		return
+	}
+	C.wlr_scene_subsurface_tree_set_clip(n, &g)
 }
 
 func (v *xdgView) Activate(active bool) {
@@ -392,6 +415,7 @@ func (v *xdgView) PlaceFloating(area box) {
 	// The scene draws the window geometry at the tree's origin, so the
 	// tree goes where the window's top-left corner should be.
 	C.wlr_scene_node_set_position(&v.tree.node, C.int(v.fx), C.int(v.fy))
+	v.clip(false)
 	v.layoutBorder(w, h)
 }
 

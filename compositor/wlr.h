@@ -68,4 +68,18 @@
 #include <wlr/util/log.h>
 #include <xkbcommon/xkbcommon.h>
 
+// ntw_surface_tree returns the scene tree of an xdg surface's own
+// surfaces, inside the tree wlr_scene_xdg_surface_create made: the first
+// tree among its children. A window's borders (rects) are kept below it
+// and its popups come after it.
+static inline struct wlr_scene_node *ntw_surface_tree(struct wlr_scene_tree *t) {
+	struct wlr_scene_node *n;
+	wl_list_for_each(n, &t->children, link) {
+		if (n->type == WLR_SCENE_NODE_TREE) {
+			return n;
+		}
+	}
+	return NULL;
+}
+
 #endif
