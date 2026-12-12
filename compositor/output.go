@@ -130,6 +130,7 @@ func (s *Server) outputChanged(o *output) {
 	if o.wlr.enabled {
 		C.wlr_output_schedule_frame(o.wlr)
 	}
+	s.updateOutputManager()
 }
 
 // updatePrimary chooses the output the tabs and bars are shown on, after
@@ -195,13 +196,10 @@ func (s *Server) enableOutputs(c outputCommand) error {
 			if err := s.applyOutput(o, true, 0); err != nil {
 				return err
 			}
-			o.lo = C.wlr_output_layout_add_auto(s.layout, o.wlr)
-			C.wlr_scene_output_layout_add_output(s.sceneLayout, o.lo, o.scene)
+			s.addToLayout(o)
 			s.outputChanged(o)
 		} else {
-			s.unpin(o)
-			C.wlr_output_layout_remove(s.layout, o.wlr)
-			o.lo = nil
+			s.removeFromLayout(o)
 			if err := s.applyOutput(o, false, 0); err != nil {
 				return err
 			}
@@ -230,6 +228,7 @@ func (s *Server) layoutChanged() {
 		s.relayoutLock(o)
 	}
 	s.arrange()
+	s.updateOutputManager()
 }
 
 // Tools such as wlopm turn outputs off and on through
@@ -264,8 +263,12 @@ type output struct {
 	// scene is the output's scene output, kept to put it back in the
 	// layout after "output NAME disable".
 	scene *C.struct_wlr_scene_output
-	// disabled: "output NAME disable" took it out of use.
+	// disabled: "output NAME disable" or a client of
+	// wlr-output-management took it out of use.
 	disabled bool
+	// pos is where a client of wlr-output-management placed the
+	// output; nil: placed automatically, right of the others.
+	pos *[2]int
 	// pinned is a window shown fullscreen on this output, apart from the
 	// tabs on the primary output (wl-mirror's --fullscreen-output).
 	pinned View

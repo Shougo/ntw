@@ -77,6 +77,9 @@ c rule app_id=^xdg-desktop-portal-gtk$ floating
 # last output in use is refused, so without a monitor nothing happens.
 # c bindswitch lid:on output eDP-1 disable
 # c bindswitch lid:off output eDP-1 enable
+# Positions, modes and rotation are set with kanshi, wdisplays or
+# wlr-randr (wlr-output-management), e.g.
+# wlr-randr --output HDMI-A-1 --pos 1920,0 --mode 2160x1350
 
 c bind mod+Shift+c      reload
 c bind mod+Shift+e      exit

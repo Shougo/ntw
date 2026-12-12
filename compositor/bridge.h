@@ -23,6 +23,13 @@ struct wl_event_source *ntw_event_loop_add_fd(struct wl_event_loop *loop,
 struct wl_event_source *ntw_event_loop_add_timer(struct wl_event_loop *loop,
 	uintptr_t handle);
 
+struct wlr_output_configuration_v1;
+struct wlr_output_configuration_head_v1;
+
+// Fill heads with up to max heads of cfg; return how many cfg has.
+size_t ntw_config_heads(struct wlr_output_configuration_v1 *cfg,
+	struct wlr_output_configuration_head_v1 **heads, size_t max);
+
 // Helpers for tests: wlroots owns real signals, so these are only used to
 // emit signals from Go test code.
 struct wl_signal *ntw_signal_new(void);

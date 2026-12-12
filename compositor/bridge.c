@@ -1,5 +1,7 @@
 #include <stdlib.h>
 
+#include <wlr/types/wlr_output_management_v1.h>
+
 #include "bridge.h"
 #include "_cgo_export.h"
 
@@ -52,4 +54,17 @@ void ntw_signal_emit(struct wl_signal *sig, void *data) {
 
 void ntw_signal_free(struct wl_signal *sig) {
 	free(sig);
+}
+
+size_t ntw_config_heads(struct wlr_output_configuration_v1 *cfg,
+		struct wlr_output_configuration_head_v1 **heads, size_t max) {
+	size_t n = 0;
+	struct wlr_output_configuration_head_v1 *head;
+	wl_list_for_each(head, &cfg->heads, link) {
+		if (n < max) {
+			heads[n] = head;
+		}
+		n++;
+	}
+	return n;
 }

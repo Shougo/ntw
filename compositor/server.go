@@ -81,6 +81,11 @@ type Server struct {
 	outputScales map[string]float64
 	// preferredPrimary is the output "output NAME primary" chose.
 	preferredPrimary string
+	// outputMgr serves wlr-output-management (kanshi, wdisplays).
+	outputMgr *C.struct_wlr_output_manager_v1
+	// applyingOutputs is set while a configuration from outputMgr is
+	// applied, so its clients hear of the result once.
+	applyingOutputs bool
 
 	views map[*C.struct_wlr_xdg_toplevel]*xdgView
 
@@ -267,6 +272,7 @@ func NewServer() (*Server, error) {
 	s.initDragHover()
 	s.initIdle()
 	s.initOutputPower()
+	s.initOutputManagement()
 	s.initPointerConstraints()
 	s.initShortcutsInhibit()
 	s.signals.on(&s.backend.events.new_input, func(data unsafe.Pointer) {

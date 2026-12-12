@@ -149,6 +149,20 @@ check "enable it again" ntwctl output "$L" enable
 check "the preferred output takes the tabs back" sh -c "ntwctl output | grep '^$L ' | grep -q primary"
 check "power off and on" sh -c 'ntwctl output "*" power off && ntwctl output "*" power on'
 
+# wlr-output-management, as kanshi and wdisplays use it. $R has scale 2,
+# so it is 640 wide in the layout.
+if command -v wlr-randr >/dev/null; then
+	check "wlr-randr lists the outputs" sh -c "[ \"\$(wlr-randr | grep -c '^HEADLESS-')\" -eq 2 ]"
+	check "wlr-randr places the outputs" wlr-randr --output "$R" --pos 0,0 --output "$L" --pos 640,0
+	check "$R is at 0,0 and $L at 640,0" sh -c "ntwctl output | grep '^$R ' | grep -q 'at 0,0' && ntwctl output | grep '^$L ' | grep -q 'at 640,0'"
+	check "wlr-randr disables an output" wlr-randr --output "$L" --off
+	check "$L is disabled and $R has the tabs" sh -c "ntwctl output | grep '^$L ' | grep -q disabled && ntwctl output | grep '^$R ' | grep -q primary"
+	refuse "wlr-randr cannot disable every output" wlr-randr --output "$R" --off
+	check "wlr-randr enables it again" wlr-randr --output "$L" --on
+	check "$L is back at 640,0 with the tabs" sh -c "ntwctl output | grep '^$L ' | grep -q 'at 640,0 .*primary'"
+	refuse "wlr-randr cannot set scale 8" wlr-randr --output "$L" --scale 8
+fi
+
 # The screen can be captured.
 if command -v grim >/dev/null; then
 	check "grim captures an output" grim -o "$L" "$dir/shot.png"

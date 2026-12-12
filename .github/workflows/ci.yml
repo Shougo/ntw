@@ -15,7 +15,7 @@ jobs:
         run: |
           pacman -Syu --noconfirm --needed \
             base-devel git wlroots0.20 wayland libxkbcommon libinput \
-            fontconfig ttf-dejavu foot grim
+            fontconfig ttf-dejavu foot grim wlr-randr
       - uses: actions/checkout@v6
       # The checkout belongs to the runner's user, the container runs as
       # root: git refuses such a repository ("dubious ownership"), and go
