@@ -320,10 +320,10 @@ func (a box) overlaps(b box) bool {
 
 // testHeadState says whether the output of head can take head's state.
 func testHeadState(head *C.struct_wlr_output_configuration_head_v1) bool {
-	state := (*C.struct_wlr_output_state)(C.calloc(1, C.sizeof_struct_wlr_output_state))
-	defer C.free(unsafe.Pointer(state))
-	C.wlr_output_state_init(state)
-	defer C.wlr_output_state_finish(state)
-	C.wlr_output_head_v1_state_apply(&head.state, state)
-	return bool(C.wlr_output_test_state(head.state.output, state))
+	ok := false
+	withOutputState(func(state *C.struct_wlr_output_state) {
+		C.wlr_output_head_v1_state_apply(&head.state, state)
+		ok = bool(C.wlr_output_test_state(head.state.output, state))
+	})
+	return ok
 }

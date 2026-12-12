@@ -301,8 +301,6 @@ func placeRect(r *C.struct_wlr_scene_rect, b box) {
 }
 
 // commitOutputState commits the changes set makes to a new output state.
-// The state is passed by pointer and filled in by wlroots, so it lives in
-// C memory; it is freed before returning.
 //
 // Turning an output on or off or changing its mode (a modeset) can stop
 // ntw for a few hundred milliseconds. Applications repeat a held key by
@@ -312,20 +310,31 @@ func placeRect(r *C.struct_wlr_scene_rect, b box) {
 // with the keyboard is told it lost it, which stops the repeat, and gets
 // it back afterwards; keys still held then are not repeated.
 func (s *Server) commitOutputState(o *C.struct_wlr_output, set func(*C.struct_wlr_output_state)) bool {
+	ok := false
+	withOutputState(func(state *C.struct_wlr_output_state) {
+		set(state)
+		modeset := state.committed&(C.WLR_OUTPUT_STATE_ENABLED|C.WLR_OUTPUT_STATE_MODE) != 0
+		if modeset && s.seat != nil && s.seat.keyboard_state.focused_surface != nil {
+			C.wlr_seat_keyboard_notify_clear_focus(s.seat)
+			// Events wait in ntw until the event loop runs again:
+			// send the leave now, before the commit stops ntw.
+			C.wl_display_flush_clients(s.display)
+			defer s.refocusKeyboard()
+		}
+		ok = bool(C.wlr_output_commit_state(o, state))
+	})
+	return ok
+}
+
+// withOutputState calls f with a new, empty output state. The state is
+// passed by pointer and filled in by wlroots, so it lives in C memory;
+// it is freed when f returns.
+func withOutputState(f func(*C.struct_wlr_output_state)) {
 	state := (*C.struct_wlr_output_state)(C.calloc(1, C.sizeof_struct_wlr_output_state))
 	defer C.free(unsafe.Pointer(state))
 	C.wlr_output_state_init(state)
 	defer C.wlr_output_state_finish(state)
-	set(state)
-	modeset := state.committed&(C.WLR_OUTPUT_STATE_ENABLED|C.WLR_OUTPUT_STATE_MODE) != 0
-	if modeset && s.seat != nil && s.seat.keyboard_state.focused_surface != nil {
-		C.wlr_seat_keyboard_notify_clear_focus(s.seat)
-		// Events wait in ntw until the event loop runs again: send
-		// the leave now, before the commit stops ntw.
-		C.wl_display_flush_clients(s.display)
-		defer s.refocusKeyboard()
-	}
-	return bool(C.wlr_output_commit_state(o, state))
+	f(state)
 }
 
 func (s *Server) handleNewOutput(wlrOutput *C.struct_wlr_output) {
@@ -349,8 +358,15 @@ func (s *Server) handleNewOutput(wlrOutput *C.struct_wlr_output) {
 	o := &output{s: s, wlr: wlrOutput, name: name}
 	o.sigs.on(&wlrOutput.events.frame, func(unsafe.Pointer) { o.handleFrame() })
 	o.sigs.on(&wlrOutput.events.request_state, func(data unsafe.Pointer) {
+		// The nested backend asks for a new size when its window is
+		// resized. It does not stop ntw as a modeset on DRM does, so
+		// the keyboard stays where it is (commitOutputState would
+		// take it away for every step of the resize).
 		ev := (*C.struct_wlr_output_event_request_state)(data)
-		C.wlr_output_commit_state(o.wlr, ev.state)
+		if !C.wlr_output_commit_state(o.wlr, ev.state) {
+			log.Printf("ntw: output %s: the requested state was refused", o.name)
+			return
+		}
 		s.outputChanged(o)
 	})
 	o.sigs.on(&wlrOutput.events.destroy, func(unsafe.Pointer) { o.handleDestroy() })
