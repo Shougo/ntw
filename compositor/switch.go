@@ -48,6 +48,17 @@ func cmdBindSwitch(s *Server, args []string) (string, error) {
 		s.switchBindings = map[string][]string{}
 	}
 	s.switchBindings[args[0]] = args[1:]
+	// A switch already in the bound state runs the command now: no toggle
+	// will come for it. Without this, a session started with the lid
+	// closed kept the laptop screen, and the tabs went there, out of
+	// sight. On a reload the command runs again; "output" commands that
+	// change nothing do nothing.
+	name, state, _ := strings.Cut(args[0], ":")
+	if s.switchState(name) == state {
+		if _, err := s.runCommand(args[1:]); err != nil {
+			log.Printf("ntw: %s: %v", args[0], err)
+		}
+	}
 	return "", nil
 }
 
@@ -70,6 +81,10 @@ func (s *Server) addSwitch(dev *C.struct_wlr_input_device) {
 			if ev.switch_state == C.WLR_SWITCH_STATE_ON {
 				state = "on"
 			}
+			if s.switchStates == nil {
+				s.switchStates = map[string]string{}
+			}
+			s.switchStates[name] = state
 			key := name + ":" + state
 			args, ok := s.switchBindings[key]
 			debugf("switch %s (bound: %v)", key, ok)

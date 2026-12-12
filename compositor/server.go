@@ -114,6 +114,9 @@ type Server struct {
 	rules     []rule
 	// switchBindings are the commands "bindswitch" set, by "lid:on" etc.
 	switchBindings map[string][]string
+	// switchStates are the switches' states, "on" or "off", by name
+	// ("lid"), as last toggled.
+	switchStates map[string]string
 	// wsNames are the names "workspace N name NAME" gave; "" for none.
 	wsNames  [numWorkspaces]string
 	initPath string
