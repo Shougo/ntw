@@ -61,3 +61,20 @@ func TestAutoOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestCommitOrder(t *testing.T) {
+	plans := []headPlan{
+		{"eDP-1", false, 1}, // the lid closes
+		{"HDMI-A-1", true, 1},
+		{"DP-1", false, 1},
+		{"DP-2", true, 2},
+	}
+	// The outputs in use afterwards first: should a commit fail, the
+	// outputs in use before stay on.
+	if got, want := commitOrder(plans), []int{1, 3, 0, 2}; !slices.Equal(got, want) {
+		t.Errorf("commitOrder = %v, want %v", got, want)
+	}
+	if got := commitOrder(nil); len(got) != 0 {
+		t.Errorf("commitOrder(nil) = %v", got)
+	}
+}

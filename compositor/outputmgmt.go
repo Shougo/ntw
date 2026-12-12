@@ -110,6 +110,21 @@ func checkOutputPlan(heads []headPlan) error {
 	return nil
 }
 
+// commitOrder returns the indexes of plans in the order their outputs are
+// changed: the outputs in use afterwards first, then the ones to turn
+// off, each in the order given.
+func commitOrder(plans []headPlan) []int {
+	order := make([]int, 0, len(plans))
+	for _, enabled := range []bool{true, false} {
+		for i, p := range plans {
+			if p.enabled == enabled {
+				order = append(order, i)
+			}
+		}
+	}
+	return order
+}
+
 // configHeads returns the heads of cfg.
 func configHeads(cfg *C.struct_wlr_output_configuration_v1) []*C.struct_wlr_output_configuration_head_v1 {
 	n := C.ntw_config_heads(cfg, nil, 0)
@@ -146,14 +161,7 @@ func (s *Server) applyOutputConfig(cfg *C.struct_wlr_output_configuration_v1, te
 	// draws by itself, black, for a commit of one output. Outputs to
 	// turn off go last: should a commit fail anyway, the outputs in use
 	// before stay on.
-	order := make([]int, 0, len(heads))
-	for _, enabled := range []bool{true, false} {
-		for i := range heads {
-			if plans[i].enabled == enabled {
-				order = append(order, i)
-			}
-		}
-	}
+	order := commitOrder(plans)
 	for _, i := range order {
 		if !testHeadState(heads[i]) {
 			return fmt.Errorf("output %s: the configuration was refused", plans[i].name)
