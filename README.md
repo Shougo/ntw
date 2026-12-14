@@ -15,6 +15,12 @@ start it from the init file and set `DISPLAY` with `ntwctl setenv` (see
 examples/init). Without it, ntw unsets `DISPLAY`, and X11-only
 applications fail to start.
 
+## Who it suits
+
+ntw suits a small laptop screen, where even two tiles are too narrow,
+and people who want tabs for every window instead of tiling. It is
+still 0.x, and it is configured with a shell script.
+
 ## Multiple monitors
 
 The tabs and the bar are on one output, the primary one: a laptop's
