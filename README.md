@@ -15,6 +15,16 @@ start it from the init file and set `DISPLAY` with `ntwctl setenv` (see
 examples/init). Without it, ntw unsets `DISPLAY`, and X11-only
 applications fail to start.
 
+## Multiple monitors
+
+The tabs and the bar are on one output, the primary one: a laptop's
+built-in screen (eDP, LVDS or DSI) when it is on, even with a monitor
+plugged in. Other outputs are placed to its right and stay black, except
+for a window that asks to go fullscreen on them, such as
+`wl-mirror --fullscreen-output HDMI-A-1`. `ntwctl output HDMI-A-1 primary`
+moves the tabs to that monitor. ntw supports wlr-output-management, so
+kanshi, wdisplays and wlr-randr can set positions, modes and rotation.
+
 ## Install
 
 ```sh
