@@ -7,6 +7,8 @@ fullscreen window at a time, with tabs.
 - Built-in bar: workspaces, tabs, and i3bar-protocol status (i3status-rs)
 - Written in Go, using wlroots 0.20 through cgo
 
+![ntw with four terminals as tabs and two workspaces](doc/screenshot.png)
+
 Status: work in progress.
 
 ntw has no built-in XWayland. X11 applications run through
