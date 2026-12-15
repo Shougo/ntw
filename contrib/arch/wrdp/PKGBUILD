@@ -7,7 +7,7 @@
 pkgname=wrdp
 _commit=93cf7c40f4b2d4c4e99dd500061cd8c54a56431d
 pkgver=0.1.1.r0.93cf7c4
-pkgrel=1
+pkgrel=2
 pkgdesc='Multi-user RDP server that starts a headless Wayland session per user (set up for ntw)'
 arch=('x86_64')
 url='https://github.com/rcarmo/wrdp'
@@ -47,7 +47,7 @@ sha256sums=('SKIP'
             'c040eed3aae2c3dad53bdb6a628af9977903a8055799be5eabbd09329a98d500'
             '05d8dd399b923f4b9188ddd1c3d314f9478a76f7f45bf2c8df6dc90876d6bfc2'
             '570df715fe62419b158788fcda1e510c188be7804535ff906ad04bccf80de96a'
-            'da8662c3d9e32d4edfbf789e9bdafe9e3dfa8a4d0126bd4ed5a65532b7591a79'
+            '4c67ecf58d3e745ebc432268c6f8838467504f75da2e0c42ff2433137c868055'
             '6e63e1cd8b9fd53bb1165ee8cd7e21c2f0364850eb0001ee49bd072246b51dce'
             '87e7e85d2eb6c461285492783f732fc595fa3bdb1975ad3c2bb591ee68870c27')
 

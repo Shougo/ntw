@@ -15,6 +15,11 @@ if [ ! -e "${WLR_RENDER_DRM_DEVICE:-/dev/dri/renderD128}" ]; then
 	export WLR_RENDERER=pixman
 fi
 
+# wrdp starts this in its own working directory (/ under systemd); start
+# the session in the home directory, as a login would, so that terminals
+# opened in it do too.
+cd "$HOME" 2>/dev/null || cd /
+
 # wrdp names the desktop after this script; use ntw's name so that
 # xdg-desktop-portal picks the same backends as in a local session.
 export XDG_CURRENT_DESKTOP=ntw:wlroots
