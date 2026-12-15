@@ -22,4 +22,32 @@ export XDG_CURRENT_DESKTOP=ntw:wlroots
 # A D-Bus session bus of its own: xdg-desktop-portal and its backends are
 # single per bus and show dialogs on the display they started on, so a
 # bus shared with a local session would open them on the wrong screen.
-exec dbus-run-session -- ntw
+if [ "$1" != --session ]; then
+	exec dbus-run-session -- "$0" --session
+fi
+
+# Sound: wrdp sends the client what plays on the default sink of the
+# PipeWire at $XDG_RUNTIME_DIR/pipewire-0. Run one for this session with
+# a null sink "RDP" and no hardware (the "policy" profile), so that it
+# neither takes the sound card from a local session nor plays there.
+# WirePlumber keeps its state (default sink and so on) apart from the
+# local session's.
+if command -v pipewire >/dev/null && command -v wireplumber >/dev/null; then
+	pipewire &
+	XDG_STATE_HOME="$XDG_RUNTIME_DIR/state" wireplumber --profile policy &
+	if command -v pipewire-pulse >/dev/null; then
+		pipewire-pulse &
+	fi
+	(
+		i=0
+		until pw-cli info 0 >/dev/null 2>&1 || [ "$i" -ge 50 ]; do
+			sleep 0.1
+			i=$((i + 1))
+		done
+		pw-cli create-node adapter '{ factory.name=support.null-audio-sink
+			node.name=rdp node.description=RDP media.class=Audio/Sink
+			object.linger=true audio.position=[FL FR] }' >/dev/null
+	) &
+fi
+
+exec ntw
