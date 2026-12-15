@@ -14,6 +14,7 @@ license=('MIT')
 # makepkg's LTO turns the C parts of zstd-sys and aws-lc-sys into GCC
 # bitcode, which rust-lld cannot link.
 options=('!lto')
+backup=('etc/wrdp/wrdp.ini')
 depends=(
   'ntw'            # the compositor, started by /usr/lib/wrdp/wrdp-compositor
   'pam'
@@ -63,12 +64,23 @@ build() {
   # H.264 is still encoded in software through openh264.
   cargo build --frozen --release --no-default-features \
     --features pam-auth,h264,wayland,portal-generic
-  target/release/wrdp --generate-config > wrdp.ini
+  # Run as a user, --generate-config points the certificate at that
+  # user's ~/.config/wrdp; the service runs as root and reads /etc/wrdp.
+  target/release/wrdp --generate-config |
+    sed -e 's|^cert_path=.*|cert_path=/etc/wrdp/cert.pem|' \
+        -e 's|^key_path=.*|key_path=/etc/wrdp/key.pem|' > wrdp.ini
+  grep -qx 'cert_path=/etc/wrdp/cert.pem' wrdp.ini
 }
 
 check() {
   cd "$pkgname"
   export RUSTUP_TOOLCHAIN=stable
+  # Some sesman tests clean up $XDG_RUNTIME_DIR/wayland-0 and its lock,
+  # which in a desktop session are the running compositor's socket.
+  # Give them a runtime directory of their own.
+  export XDG_RUNTIME_DIR="$srcdir/runtime"
+  install -dm700 "$XDG_RUNTIME_DIR"
+  unset WAYLAND_DISPLAY
   # sesman::tests::ensure_restarts_dead_compositor_state needs process
   # groups that a build chroot may not give; it fails there without the
   # patches too.
