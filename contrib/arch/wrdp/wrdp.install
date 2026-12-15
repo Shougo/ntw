@@ -6,6 +6,7 @@ post_install() {
          -keyout /etc/wrdp/key.pem -out /etc/wrdp/cert.pem && chmod 600 /etc/wrdp/key.pem
     2. loginctl enable-linger USER   (wrdp needs /run/user/UID, also right after boot)
     3. systemctl enable --now wrdp.service
+    Failed RDP logins lock RDP only: faillock --dir /run/faillock-wrdp --user USER --reset
     The RDP session runs ntw with ~/.config/ntw/init (see the ntw README).
 MSG
 }

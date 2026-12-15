@@ -1,5 +1,16 @@
 #%PAM-1.0
-auth      include   system-remote-login
-account   include   system-remote-login
-password  include   system-remote-login
-session   include   system-remote-login
+# Like system-remote-login, but RDP login failures are counted in a
+# directory of their own: mistyped RDP passwords lock RDP only, not the
+# local console, display manager or sudo.
+# faillock --dir /run/faillock-wrdp --user USER [--reset]
+auth      required                    pam_shells.so
+auth      requisite                   pam_nologin.so
+auth      required                    pam_faillock.so  preauth dir=/run/faillock-wrdp
+auth      [success=1 default=bad]     pam_unix.so      try_first_pass nullok
+auth      [default=die]               pam_faillock.so  authfail dir=/run/faillock-wrdp
+auth      optional                    pam_permit.so
+auth      required                    pam_env.so
+auth      required                    pam_faillock.so  authsucc dir=/run/faillock-wrdp
+account   include                     system-remote-login
+password  include                     system-remote-login
+session   include                     system-remote-login
