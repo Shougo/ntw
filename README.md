@@ -51,6 +51,9 @@ inside another Wayland session first:
 PATH=$PWD:$PATH ./ntw -c examples/init-nested
 ```
 
+Without a login manager, run `ntw` from a text console: a tty, or kmscon
+through `kmscon-launch-gui ntw`.
+
 ## Remote desktop (RDP)
 
 ntw has no RDP server of its own. [wrdp](https://github.com/rcarmo/wrdp)
