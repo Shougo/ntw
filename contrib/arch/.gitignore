@@ -1,0 +1,7 @@
+# makepkg output
+/*/src/
+/*/pkg/
+/ntw/ntw/
+/wrdp/wrdp/
+*.pkg.tar.*
+*.log
