@@ -66,12 +66,17 @@ build() {
   # H.264 is still encoded in software through openh264.
   cargo build --frozen --release --no-default-features \
     --features pam-auth,h264,wayland,portal-generic
+  # codec=bitmap: H.264 needs OPENH264_LIBRARY_PATH naming Cisco's own
+  # openh264 build, which wrdp checks by hash; without it, "auto" still
+  # picks H.264 for clients that offer it and FreeRDP shows a black screen.
   # Run as a user, --generate-config points the certificate at that
   # user's ~/.config/wrdp; the service runs as root and reads /etc/wrdp.
   target/release/wrdp --generate-config |
     sed -e 's|^cert_path=.*|cert_path=/etc/wrdp/cert.pem|' \
-        -e 's|^key_path=.*|key_path=/etc/wrdp/key.pem|' > wrdp.ini
+        -e 's|^key_path=.*|key_path=/etc/wrdp/key.pem|' \
+        -e 's|^codec=auto$|codec=bitmap|' > wrdp.ini
   grep -qx 'cert_path=/etc/wrdp/cert.pem' wrdp.ini
+  grep -qx 'codec=bitmap' wrdp.ini
 }
 
 check() {

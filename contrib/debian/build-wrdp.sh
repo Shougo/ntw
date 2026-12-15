@@ -42,12 +42,16 @@ XDG_RUNTIME_DIR=$work/runtime WAYLAND_DISPLAY= cargo test --locked --release --l
 root=$work/root
 install -Dm755 -t "$root/usr/bin" "$target/release/wrdp" "$target/release/wrdp-sesman" "$target/release/wrdpctl"
 install -Dm755 "$top/contrib/wrdp/wrdp-compositor" "$root/usr/lib/wrdp/wrdp-compositor"
+# codec=bitmap: H.264 needs OPENH264_LIBRARY_PATH naming Cisco's own
+# openh264 build, which wrdp checks by hash; without it, "auto" still picks
+# H.264 for clients that offer it and FreeRDP shows a black screen.
 # Run as a user, --generate-config points the certificate at that user's
 # ~/.config/wrdp; the service runs as root and reads /etc/wrdp.
 mkdir -p "$root/etc/wrdp"
 "$target"/release/wrdp --generate-config |
 	sed -e 's|^cert_path=.*|cert_path=/etc/wrdp/cert.pem|' \
-		-e 's|^key_path=.*|key_path=/etc/wrdp/key.pem|' > "$root/etc/wrdp/wrdp.ini"
+		-e 's|^key_path=.*|key_path=/etc/wrdp/key.pem|' \
+		-e 's|^codec=auto$|codec=bitmap|' > "$root/etc/wrdp/wrdp.ini"
 chmod 640 "$root/etc/wrdp/wrdp.ini"
 install -Dm644 "$top/contrib/debian/wrdp.pam" "$root/etc/pam.d/wrdp"
 install -Dm644 "$arch_dir/wrdp.service" "$root/usr/lib/systemd/system/wrdp.service"
