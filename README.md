@@ -50,3 +50,41 @@ inside another Wayland session first:
 ```sh
 PATH=$PWD:$PATH ./ntw -c examples/init-nested
 ```
+
+## Remote desktop (RDP)
+
+ntw has no RDP server of its own. [wrdp](https://github.com/rcarmo/wrdp)
+runs it: an RDP client (Windows Remote Desktop, the Windows App on
+Android, FreeRDP) logs in with a local user's password, checked by PAM,
+and wrdp starts a headless ntw for that user. The session stays when the
+client disconnects, and the next login returns to it. Keyboard, mouse,
+the clipboard and resizing to the client's window work through the
+Wayland protocols ntw already has.
+
+wrdp has no release yet, and wrdp 93cf7c4 needs two fixes to work with
+ntw: rcarmo/wrdp#2 (copying from ntw to the client) and rcarmo/wrdp#3
+(with `capture.protocol=auto`, it otherwise asks for a PipeWire video
+stream). Then:
+
+```sh
+# wrdp starts /usr/lib/wrdp/wrdp-compositor; make that ntw
+sudo install -Dm 755 contrib/wrdp/wrdp-compositor /usr/lib/wrdp/wrdp-compositor
+# wrdp needs /run/user/UID, also right after boot
+sudo loginctl enable-linger "$USER"
+```
+
+Set up wrdp itself (TLS certificate, `/etc/wrdp/wrdp.ini`,
+`/etc/pam.d/wrdp`, the systemd service) as its operator guide says.
+
+The session runs the usual init file, `~/.config/ntw/init`, with
+`WLR_BACKENDS=headless`. Lines meant for the local screen, such as output
+settings or a lid switch, can check it:
+
+```sh
+if [ "$WLR_BACKENDS" != headless ]; then
+	c 'output eDP-1 scale 1.5'
+fi
+```
+
+The RDP session and a local session of the same user are separate ntw
+instances, each with its own windows.

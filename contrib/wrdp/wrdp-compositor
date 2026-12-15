@@ -1,0 +1,18 @@
+#!/bin/sh
+# Start ntw as the compositor of a wrdp remote desktop (RDP) session.
+# Install it as /usr/lib/wrdp/wrdp-compositor, where wrdp looks for its
+# compositor.
+#
+# wrdp runs this as the user who logged in, with WLR_BACKENDS=headless and
+# XDG_RUNTIME_DIR=/run/user/UID/wrdp, and waits for the wayland-0 socket
+# there. Its "--config-dir DIR" arguments are for labwc, the compositor
+# wrdp ships; ntw ignores them and runs the usual init file.
+
+# wrdp renders on /dev/dri/renderD128 unless told otherwise; without that
+# device, render on the CPU.
+if [ ! -e "${WLR_RENDER_DRM_DEVICE:-/dev/dri/renderD128}" ]; then
+	unset WLR_RENDER_DRM_DEVICE
+	export WLR_RENDERER=pixman
+fi
+
+exec ntw
