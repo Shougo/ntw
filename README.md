@@ -89,6 +89,12 @@ if [ "$WLR_BACKENDS" != headless ]; then
 fi
 ```
 
+Keys typed in the RDP client come through wrdp's virtual keyboard, whose
+keymap wrdp builds itself, so `c keyboard ... options` in init does not
+reach them. Set XKB options such as `ctrl:nocaps` in `/etc/wrdp/wrdp.ini`
+instead (`keyboard_options` under `[input]`; needs the third patch in
+`contrib/arch/wrdp`).
+
 The RDP session and a local session of the same user are separate ntw
 instances, each with its own windows. The RDP session also has a D-Bus
 session bus of its own, so that portal dialogs (file choosers and the

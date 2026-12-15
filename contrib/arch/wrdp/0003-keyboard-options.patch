@@ -1,0 +1,182 @@
+From 1e6cee9e1ae4d7f3aafe4327f22cc46458fca8fc Mon Sep 17 00:00:00 2001
+From: Shougo <shougo.matsu@gmail.com>
+Date: Tue, 15 Dec 2026 09:39:14 +0000
+Subject: [PATCH] Pass XKB options to the virtual keyboard
+
+The virtual keyboard keymap was always compiled without XKB options, so
+options such as ctrl:nocaps set in the compositor did not apply to RDP
+input. Add [input] keyboard_options (comma-separated, as in
+XKB_DEFAULT_OPTIONS) and use it when building the keymap. Empty keeps the
+previous behavior.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_016iJgAMNSX6swHfYvHg7uUB
+---
+ src/config/portal_startup.rs                  |  6 ++++
+ src/config/types.rs                           |  6 ++++
+ .../portal/xdg_desktop/services/input/mod.rs  |  4 +++
+ .../xdg_desktop/services/input/wlr_backend.rs | 32 +++++++++++++++----
+ 4 files changed, 42 insertions(+), 6 deletions(-)
+
+diff --git a/src/config/portal_startup.rs b/src/config/portal_startup.rs
+index 3bd95c6..e1d8f9c 100644
+--- a/src/config/portal_startup.rs
++++ b/src/config/portal_startup.rs
+@@ -66,6 +66,10 @@ impl PortalStartupSettings {
+             "auto" => "us".into(),
+             layout => layout.to_string(),
+         };
++        input
++            .wlr
++            .keyboard_options
++            .clone_from(&config.input.keyboard_options);
+ 
+         if let Some(value) = environment.get("XDP_GENERIC_CAPTURE_PROTOCOL") {
+             capture.preferred = capture_protocol(value)?;
+@@ -135,6 +139,7 @@ mod tests {
+         config.capture.allow_fallback = false;
+         config.capture.handshake_timeout_ms = 2300;
+         config.clipboard.protocol = "wlr".into();
++        config.input.keyboard_options = "ctrl:nocaps".into();
+ 
+         let settings = PortalStartupSettings::resolve(&config, &HashMap::new()).unwrap();
+         assert_eq!(
+@@ -148,6 +153,7 @@ mod tests {
+             Some(ClipboardProtocol::WlrDataControl)
+         );
+         assert_eq!(settings.input.preferred, InputProtocol::WlrVirtualInput);
++        assert_eq!(settings.input.wlr.keyboard_options, "ctrl:nocaps");
+     }
+ 
+     #[test]
+diff --git a/src/config/types.rs b/src/config/types.rs
+index 95493f7..25edac1 100644
+--- a/src/config/types.rs
++++ b/src/config/types.rs
+@@ -160,6 +160,11 @@ pub struct InputConfig {
+     /// Keyboard layout ("auto" or XKB layout name)
+     pub keyboard_layout: String,
+ 
++    /// XKB options for the virtual keyboard, comma-separated as in
++    /// `XKB_DEFAULT_OPTIONS` (for example `ctrl:nocaps`). Empty for none.
++    #[serde(default)]
++    pub keyboard_options: String,
++
+     /// Enable touch input support
+     pub enable_touch: bool,
+ 
+@@ -177,6 +182,7 @@ impl Default for InputConfig {
+     fn default() -> Self {
+         Self {
+             keyboard_layout: "auto".to_string(),
++            keyboard_options: String::new(),
+             enable_touch: false,
+             cjk_paste_fallback: true,
+         }
+diff --git a/src/desktop/portal/xdg_desktop/services/input/mod.rs b/src/desktop/portal/xdg_desktop/services/input/mod.rs
+index 1512f7d..84de39a 100644
+--- a/src/desktop/portal/xdg_desktop/services/input/mod.rs
++++ b/src/desktop/portal/xdg_desktop/services/input/mod.rs
+@@ -245,6 +245,9 @@ pub struct WlrConfig {
+ 
+     /// XKB layout used by the virtual keyboard (for example `us` or `pt`).
+     pub keyboard_layout: String,
++
++    /// XKB options used by the virtual keyboard (for example `ctrl:nocaps`).
++    pub keyboard_options: String,
+ }
+ 
+ impl Default for WlrConfig {
+@@ -254,6 +257,7 @@ impl Default for WlrConfig {
+             wayland_socket_path: None,
+             expected_wayland_peer_uid: None,
+             keyboard_layout: "us".into(),
++            keyboard_options: String::new(),
+         }
+     }
+ }
+diff --git a/src/desktop/portal/xdg_desktop/services/input/wlr_backend.rs b/src/desktop/portal/xdg_desktop/services/input/wlr_backend.rs
+index 0132f7b..5fa9b1b 100644
+--- a/src/desktop/portal/xdg_desktop/services/input/wlr_backend.rs
++++ b/src/desktop/portal/xdg_desktop/services/input/wlr_backend.rs
+@@ -195,7 +195,11 @@ impl WlrInputBackend {
+ 
+         // Initialize XKB keymap for keysym-to-keycode conversion and
+         // virtual keyboard keymap setup.
+-        Self::init_xkb(&mut state, &config.keyboard_layout)?;
++        Self::init_xkb(
++            &mut state,
++            &config.keyboard_layout,
++            &config.keyboard_options,
++        )?;
+ 
+         Ok(Self {
+             connection,
+@@ -211,7 +215,7 @@ impl WlrInputBackend {
+     ///
+     /// Creates a default "us" layout keymap. The serialized keymap string
+     /// is stored for passing to virtual keyboards via memfd.
+-    fn init_xkb(state: &mut WlrState, layout: &str) -> Result<()> {
++    fn init_xkb(state: &mut WlrState, layout: &str, options: &str) -> Result<()> {
+         use xkbcommon::xkb;
+ 
+         let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+@@ -222,7 +226,7 @@ impl WlrInputBackend {
+             "",     // model (empty = default)
+             layout, // configured XKB layout
+             "",     // variant (empty = default)
+-            None,   // options
++            (!options.is_empty()).then(|| options.to_string()),
+             xkb::KEYMAP_COMPILE_NO_FLAGS,
+         )
+         .ok_or_else(|| {
+@@ -233,8 +237,9 @@ impl WlrInputBackend {
+         let xkb_state = xkb::State::new(&keymap);
+ 
+         tracing::info!(
+-            "XKB keymap initialized (layout={}, {} bytes)",
++            "XKB keymap initialized (layout={}, options={}, {} bytes)",
+             layout,
++            options,
+             keymap_string.len()
+         );
+ 
+@@ -853,7 +858,7 @@ mod tests {
+     #[test]
+     fn test_xkb_initialization() {
+         let mut state = WlrState::default();
+-        WlrInputBackend::init_xkb(&mut state, "us").expect("XKB init should succeed");
++        WlrInputBackend::init_xkb(&mut state, "us", "").expect("XKB init should succeed");
+ 
+         let xkb = state.xkb.as_ref().expect("XKB data should be set");
+         assert!(
+@@ -867,10 +872,25 @@ mod tests {
+         );
+     }
+ 
++    #[test]
++    fn test_xkb_options_apply_to_keymap() {
++        let mut state = WlrState::default();
++        WlrInputBackend::init_xkb(&mut state, "us", "ctrl:nocaps").unwrap();
++
++        let keymap = &state.xkb.as_ref().unwrap().keymap;
++        // Caps Lock is evdev KEY_CAPSLOCK (58), XKB keycode 66.
++        let syms = keymap.key_get_syms_by_level(xkbcommon::xkb::Keycode::new(66), 0, 0);
++        assert_eq!(
++            syms.first().map(|sym| sym.raw()),
++            Some(0xffe3), // XKB_KEY_Control_L
++            "ctrl:nocaps should turn Caps Lock into Control"
++        );
++    }
++
+     #[test]
+     fn test_keysym_to_keycode_via_xkb() {
+         let mut state = WlrState::default();
+-        WlrInputBackend::init_xkb(&mut state, "us").unwrap();
++        WlrInputBackend::init_xkb(&mut state, "us", "").unwrap();
+ 
+         let xkb_data = state.xkb.as_ref().unwrap();
+         let keymap = &xkb_data.keymap;
+-- 
+2.43.0
+
