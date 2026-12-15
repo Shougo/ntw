@@ -1,0 +1,94 @@
+#!/bin/sh
+# Turn H.264 on or off for wrdp.
+#
+#   wrdp-openh264 enable    download Cisco's openh264, check it, use it
+#   wrdp-openh264 disable   go back to plain bitmaps
+#   wrdp-openh264 status
+#
+# wrdp encodes H.264 only with Cisco's own openh264 build, named by
+# OPENH264_LIBRARY_PATH and checked against the hashes wrdp was built with.
+# Cisco pays the H.264 patent royalties for that build when each user
+# downloads it from Cisco, so packages do not ship it; this script fetches
+# it on the machine that runs wrdp.
+#
+# Without the library, codec=auto still offers H.264 and FreeRDP shows a
+# black screen, so "enable" sets codec=auto only once the library is in
+# place, and "disable" sets codec=bitmap again.
+set -eu
+
+version=2.6.0
+libdir=/var/lib/wrdp
+ini=/etc/wrdp/wrdp.ini
+dropin=/etc/systemd/system/wrdp.service.d/openh264.conf
+
+case $(uname -m) in
+x86_64)
+	name=libopenh264-$version-linux64.8.so
+	sha256=2f0cde7c6a6abcf5cae76942894ea42897fa677bce4ed6c91a24dd1b041d5f04
+	;;
+aarch64)
+	name=libopenh264-$version-linux-arm64.8.so
+	sha256=12e7b33623667cdab0e575170c147b1b36eadb77d0d2aa7ceb5afd3e58902140
+	;;
+*)
+	echo "wrdp-openh264: no Cisco openh264 for $(uname -m)" >&2
+	exit 1
+	;;
+esac
+lib=$libdir/$name
+
+set_codec() {
+	sed -i "s/^codec=.*/codec=$1/" "$ini"
+	grep -qx "codec=$1" "$ini" || {
+		echo "wrdp-openh264: no codec= line in $ini; set codec=$1 under [egfx]" >&2
+		exit 1
+	}
+}
+
+need_root() {
+	if [ "$(id -u)" -ne 0 ]; then
+		echo "wrdp-openh264: run as root" >&2
+		exit 1
+	fi
+}
+
+restart_note() {
+	systemctl daemon-reload
+	echo "Run 'systemctl restart wrdp' to apply (open RDP sessions stay)."
+}
+
+case ${1:-} in
+enable)
+	need_root
+	tmp=$(mktemp -d)
+	trap 'rm -rf "$tmp"' EXIT
+	curl -fsSL -o "$tmp/$name.bz2" "https://ciscobinary.openh264.org/$name.bz2"
+	bunzip2 "$tmp/$name.bz2"
+	echo "$sha256  $tmp/$name" | sha256sum -c --quiet
+	install -Dm644 "$tmp/$name" "$lib"
+	mkdir -p "${dropin%/*}"
+	printf '[Service]\nEnvironment=OPENH264_LIBRARY_PATH=%s\n' "$lib" > "$dropin"
+	set_codec auto
+	echo "OpenH264 Video Codec provided by Cisco Systems, Inc."
+	restart_note
+	;;
+disable)
+	need_root
+	rm -f "$dropin" "$lib"
+	rmdir "${dropin%/*}" 2>/dev/null || true
+	set_codec bitmap
+	restart_note
+	;;
+status)
+	if [ -f "$dropin" ] && [ -f "$lib" ]; then
+		echo "enabled: $lib"
+	else
+		echo disabled
+	fi
+	grep '^codec=' "$ini" || true
+	;;
+*)
+	echo "usage: wrdp-openh264 enable|disable|status" >&2
+	exit 2
+	;;
+esac

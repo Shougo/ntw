@@ -7,7 +7,7 @@
 pkgname=wrdp
 _commit=93cf7c40f4b2d4c4e99dd500061cd8c54a56431d
 pkgver=0.1.1.r0.93cf7c4
-pkgrel=2
+pkgrel=3
 pkgdesc='Multi-user RDP server that starts a headless Wayland session per user (set up for ntw)'
 arch=('x86_64')
 url='https://github.com/rcarmo/wrdp'
@@ -31,7 +31,9 @@ depends=(
 makedepends=('cargo' 'clang' 'git' 'pkgconf')
 optdepends=('pipewire: sound to the RDP client'
             'wireplumber: sound to the RDP client'
-            'pipewire-pulse: sound to the RDP client from PulseAudio programs')
+            'pipewire-pulse: sound to the RDP client from PulseAudio programs'
+            'curl: wrdp-openh264, to turn on H.264'
+            'bzip2: wrdp-openh264, to turn on H.264')
 backup=('etc/wrdp/wrdp.ini' 'etc/pam.d/wrdp')
 install=wrdp.install
 source=(
@@ -40,6 +42,7 @@ source=(
   '0002-capture-auto-direct-frames.patch'
   '0003-keyboard-options.patch'
   'wrdp-compositor'
+  'wrdp-openh264'
   'wrdp.pam'
   'wrdp.service'
 )
@@ -48,6 +51,7 @@ sha256sums=('SKIP'
             '05d8dd399b923f4b9188ddd1c3d314f9478a76f7f45bf2c8df6dc90876d6bfc2'
             '570df715fe62419b158788fcda1e510c188be7804535ff906ad04bccf80de96a'
             '4c67ecf58d3e745ebc432268c6f8838467504f75da2e0c42ff2433137c868055'
+            '3c928a9fc6d7d37385caaf7cdab2771454751829e0291d9d6409b9b28b987f3d'
             '6e63e1cd8b9fd53bb1165ee8cd7e21c2f0364850eb0001ee49bd072246b51dce'
             '87e7e85d2eb6c461285492783f732fc595fa3bdb1975ad3c2bb591ee68870c27')
 
@@ -73,6 +77,7 @@ build() {
   # codec=bitmap: H.264 needs OPENH264_LIBRARY_PATH naming Cisco's own
   # openh264 build, which wrdp checks by hash; without it, "auto" still
   # picks H.264 for clients that offer it and FreeRDP shows a black screen.
+  # wrdp-openh264 enable fetches that build and switches to "auto".
   # Run as a user, --generate-config points the certificate at that
   # user's ~/.config/wrdp; the service runs as root and reads /etc/wrdp.
   target/release/wrdp --generate-config |
@@ -104,6 +109,7 @@ package() {
   cd "$pkgname"
   install -Dm755 -t "$pkgdir/usr/bin" target/release/{wrdp,wrdp-sesman,wrdpctl}
   install -Dm755 "$srcdir/wrdp-compositor" "$pkgdir/usr/lib/wrdp/wrdp-compositor"
+  install -Dm755 "$srcdir/wrdp-openh264" "$pkgdir/usr/bin/wrdp-openh264"
   install -Dm640 wrdp.ini "$pkgdir/etc/wrdp/wrdp.ini"
   install -Dm644 "$srcdir/wrdp.pam" "$pkgdir/etc/pam.d/wrdp"
   install -Dm644 "$srcdir/wrdp.service" "$pkgdir/usr/lib/systemd/system/wrdp.service"

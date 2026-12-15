@@ -103,3 +103,11 @@ like) open in the session that asked for them; services started by
 pipewire and wireplumber installed, the session runs a PipeWire of its
 own whose only output is a sink named "RDP": what plays there goes to
 the RDP client.
+
+The screen is sent as plain bitmaps unless H.264 is turned on. FreeRDP
+and Remmina show a black screen with bitmaps when their RDP8 graphics
+pipeline (GFX) is on; turn it off in the client (`-gfx`, or a non-GFX
+colour depth in Remmina), or turn on H.264 with
+`sudo contrib/wrdp/wrdp-openh264 enable` (installed as `wrdp-openh264` by
+the packages in `contrib`). It downloads Cisco's openh264 build, the only
+one wrdp accepts, and needs curl and bzip2.

@@ -42,9 +42,11 @@ XDG_RUNTIME_DIR=$work/runtime WAYLAND_DISPLAY= cargo test --locked --release --l
 root=$work/root
 install -Dm755 -t "$root/usr/bin" "$target/release/wrdp" "$target/release/wrdp-sesman" "$target/release/wrdpctl"
 install -Dm755 "$top/contrib/wrdp/wrdp-compositor" "$root/usr/lib/wrdp/wrdp-compositor"
+install -Dm755 "$top/contrib/wrdp/wrdp-openh264" "$root/usr/bin/wrdp-openh264"
 # codec=bitmap: H.264 needs OPENH264_LIBRARY_PATH naming Cisco's own
 # openh264 build, which wrdp checks by hash; without it, "auto" still picks
 # H.264 for clients that offer it and FreeRDP shows a black screen.
+# wrdp-openh264 enable fetches that build and switches to "auto".
 # Run as a user, --generate-config points the certificate at that user's
 # ~/.config/wrdp; the service runs as root and reads /etc/wrdp.
 mkdir -p "$root/etc/wrdp"
@@ -71,6 +73,7 @@ Architecture: $(dpkg --print-architecture)
 Maintainer: ntw <noreply@example.invalid>
 Depends: $depends, ntw, wlr-randr, util-linux, dbus-bin, libpam-modules
 Recommends: pipewire, wireplumber, pipewire-pulse
+Suggests: curl, bzip2
 Section: net
 Priority: optional
 Homepage: https://github.com/rcarmo/wrdp
@@ -93,6 +96,7 @@ wrdp needs, before the first connection:
   2. sudo loginctl enable-linger USER   (wrdp needs /run/user/UID, also right after boot)
   3. sudo systemctl enable --now wrdp.service
 Failed RDP logins lock RDP only: sudo faillock --dir /run/faillock-wrdp --user USER --reset
+For H.264 (needed by FreeRDP and Remmina with GFX): sudo wrdp-openh264 enable
 The RDP session runs ntw with ~/.config/ntw/init.
 MSG
 fi

@@ -7,6 +7,7 @@ post_install() {
     2. loginctl enable-linger USER   (wrdp needs /run/user/UID, also right after boot)
     3. systemctl enable --now wrdp.service
     Failed RDP logins lock RDP only: faillock --dir /run/faillock-wrdp --user USER --reset
+    For H.264 (needed by FreeRDP and Remmina with GFX): wrdp-openh264 enable
     The RDP session runs ntw with ~/.config/ntw/init (see the ntw README).
 MSG
 }
