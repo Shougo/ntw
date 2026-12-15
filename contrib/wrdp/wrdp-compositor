@@ -15,4 +15,11 @@ if [ ! -e "${WLR_RENDER_DRM_DEVICE:-/dev/dri/renderD128}" ]; then
 	export WLR_RENDERER=pixman
 fi
 
-exec ntw
+# wrdp names the desktop after this script; use ntw's name so that
+# xdg-desktop-portal picks the same backends as in a local session.
+export XDG_CURRENT_DESKTOP=ntw:wlroots
+
+# A D-Bus session bus of its own: xdg-desktop-portal and its backends are
+# single per bus and show dialogs on the display they started on, so a
+# bus shared with a local session would open them on the wrong screen.
+exec dbus-run-session -- ntw

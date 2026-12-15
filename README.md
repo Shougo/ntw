@@ -90,4 +90,7 @@ fi
 ```
 
 The RDP session and a local session of the same user are separate ntw
-instances, each with its own windows.
+instances, each with its own windows. The RDP session also has a D-Bus
+session bus of its own, so that portal dialogs (file choosers and the
+like) open in the session that asked for them; services started by
+`systemctl --user` are on the other bus and not seen from it.
