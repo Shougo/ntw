@@ -1,0 +1,12 @@
+# Password login for wrdp, with failed RDP logins counted in a directory
+# of their own: three mistyped RDP passwords lock RDP for ten minutes,
+# not the local console or sudo.
+# faillock --dir /run/faillock-wrdp --user USER [--reset]
+auth      requisite                   pam_nologin.so
+auth      required                    pam_faillock.so  preauth dir=/run/faillock-wrdp
+auth      [success=1 default=bad]     pam_unix.so      nullok
+auth      [default=die]               pam_faillock.so  authfail dir=/run/faillock-wrdp
+auth      required                    pam_faillock.so  authsucc dir=/run/faillock-wrdp
+@include common-account
+@include common-password
+@include common-session
