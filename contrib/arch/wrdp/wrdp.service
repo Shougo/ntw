@@ -1,0 +1,18 @@
+[Unit]
+Description=wrdp Wayland RDP server
+After=network-online.target systemd-user-sessions.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/wrdp --config /etc/wrdp/wrdp.ini
+Restart=on-failure
+RestartSec=2s
+# Session state must survive a daemon restart (wrdp operator guide).
+RuntimeDirectory=wrdp
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

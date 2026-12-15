@@ -1,0 +1,83 @@
+# Maintainer: Shougo <Shougo.Matsu at gmail dot com>
+#
+# wrdp has no release tags yet: pinned to a commit. The two patches are
+# rcarmo/wrdp pull requests #2 and #3; drop them once they are merged.
+
+pkgname=wrdp
+_commit=93cf7c40f4b2d4c4e99dd500061cd8c54a56431d
+pkgver=0.1.1.r0.93cf7c4
+pkgrel=1
+pkgdesc='Multi-user RDP server that starts a headless Wayland session per user (set up for ntw)'
+arch=('x86_64')
+url='https://github.com/rcarmo/wrdp'
+license=('MIT')
+depends=(
+  'ntw'            # the compositor, started by /usr/lib/wrdp/wrdp-compositor
+  'pam'
+  'libpipewire'
+  'libxkbcommon'
+  'mesa'           # libgbm
+  'libva'
+  'openh264'       # loaded at run time for H.264
+  'wlr-randr'      # wrdp resizes the session with /usr/bin/wlr-randr
+  'util-linux'     # /usr/bin/setpriv
+  'gcc-libs'
+  'glibc'
+)
+makedepends=('cargo' 'clang' 'git' 'pkgconf')
+optdepends=('pipewire: sound to the RDP client')
+backup=('etc/wrdp/wrdp.ini' 'etc/pam.d/wrdp')
+install=wrdp.install
+source=(
+  "git+$url.git#commit=$_commit"
+  '0001-clipboard-stale-cache.patch'
+  '0002-capture-auto-direct-frames.patch'
+  'wrdp-compositor'
+  'wrdp.pam'
+  'wrdp.service'
+)
+sha256sums=('SKIP'
+            'c040eed3aae2c3dad53bdb6a628af9977903a8055799be5eabbd09329a98d500'
+            '05d8dd399b923f4b9188ddd1c3d314f9478a76f7f45bf2c8df6dc90876d6bfc2'
+            '4cfa637542be605eb5545cf1ca93a96f2ddec242a1e68e845d4821f1dca1553c'
+            'a979e236681c6a06906937cf0f012e976347af5d6d7e7ae04a11acb01cc2689d'
+            '87e7e85d2eb6c461285492783f732fc595fa3bdb1975ad3c2bb591ee68870c27')
+
+prepare() {
+  cd "$pkgname"
+  git apply "$srcdir/0001-clipboard-stale-cache.patch"
+  git apply "$srcdir/0002-capture-auto-direct-frames.patch"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$pkgname"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  export WRDP_BUILD_REVISION="${_commit:0:7}"
+  # Default features: pam-auth, h264, vaapi, wayland, portal-generic.
+  cargo build --frozen --release
+  target/release/wrdp --generate-config > wrdp.ini
+}
+
+check() {
+  cd "$pkgname"
+  export RUSTUP_TOOLCHAIN=stable
+  # sesman::tests::ensure_restarts_dead_compositor_state needs process
+  # groups that a build chroot may not give; it fails there without the
+  # patches too.
+  cargo test --frozen --release --lib -- --skip sesman::tests::ensure_restarts_dead_compositor_state
+}
+
+package() {
+  cd "$pkgname"
+  install -Dm755 -t "$pkgdir/usr/bin" target/release/{wrdp,wrdp-sesman,wrdpctl}
+  install -Dm755 "$srcdir/wrdp-compositor" "$pkgdir/usr/lib/wrdp/wrdp-compositor"
+  install -Dm640 wrdp.ini "$pkgdir/etc/wrdp/wrdp.ini"
+  install -Dm644 "$srcdir/wrdp.pam" "$pkgdir/etc/pam.d/wrdp"
+  install -Dm644 "$srcdir/wrdp.service" "$pkgdir/usr/lib/systemd/system/wrdp.service"
+  install -Dm644 -t "$pkgdir/usr/share/doc/$pkgname" README.md docs/operator-guide.md docs/compositor.md
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 THIRD_PARTY.md "$pkgdir/usr/share/licenses/$pkgname/THIRD_PARTY.md"
+}

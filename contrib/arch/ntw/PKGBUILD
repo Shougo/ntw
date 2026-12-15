@@ -1,0 +1,48 @@
+# Maintainer: Shougo <Shougo.Matsu at gmail dot com>
+
+pkgname=ntw
+pkgver=0.1.2
+pkgrel=1
+pkgdesc='Wayland compositor with sway-like tabs only: every window is full screen'
+arch=('x86_64')
+url='https://github.com/Shougo/ntw'
+license=('MIT')
+depends=('wlroots0.20' 'wayland' 'libxkbcommon' 'libinput' 'fontconfig' 'glibc')
+makedepends=('go' 'git')
+optdepends=(
+  'wrdp: remote desktop (RDP) sessions running ntw'
+  'foot: terminal used by examples/init'
+  'xwayland-satellite: X11 applications'
+)
+# A git source (not the archive tarball): Go embeds the version from the
+# git tag only when it builds inside the checkout (ntw --version).
+source=("git+$url.git#tag=v$pkgver")
+sha256sums=('SKIP')
+
+build() {
+  cd "$pkgname"
+  # Arch Go packaging guidelines: hardening flags for cgo, PIE, reproducible paths.
+  export CGO_CPPFLAGS="$CPPFLAGS"
+  export CGO_CFLAGS="$CFLAGS"
+  export CGO_CXXFLAGS="$CXXFLAGS"
+  export CGO_LDFLAGS="$LDFLAGS"
+  export GOFLAGS='-buildmode=pie -trimpath -mod=readonly -modcacherw'
+  go build -o build/ntw .
+  go build -o build/ntwctl ./cmd/ntwctl
+}
+
+check() {
+  cd "$pkgname"
+  go test ./...
+}
+
+package() {
+  cd "$pkgname"
+  install -Dm755 build/ntw "$pkgdir/usr/bin/ntw"
+  install -Dm755 build/ntwctl "$pkgdir/usr/bin/ntwctl"
+  install -Dm644 contrib/ntw.desktop "$pkgdir/usr/share/wayland-sessions/ntw.desktop"
+  install -Dm755 examples/init "$pkgdir/usr/share/doc/$pkgname/examples/init"
+  install -Dm755 examples/init-nested "$pkgdir/usr/share/doc/$pkgname/examples/init-nested"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

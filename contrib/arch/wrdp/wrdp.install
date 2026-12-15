@@ -1,0 +1,11 @@
+post_install() {
+  cat <<'MSG'
+==> wrdp needs, before the first connection:
+    1. a TLS certificate and key at /etc/wrdp/cert.pem and /etc/wrdp/key.pem, e.g.
+       openssl req -x509 -newkey rsa:4096 -nodes -days 365 -subj "/CN=$(hostname)" \
+         -keyout /etc/wrdp/key.pem -out /etc/wrdp/cert.pem && chmod 600 /etc/wrdp/key.pem
+    2. loginctl enable-linger USER   (wrdp needs /run/user/UID, also right after boot)
+    3. systemctl enable --now wrdp.service
+    The RDP session runs ntw with ~/.config/ntw/init (see the ntw README).
+MSG
+}
