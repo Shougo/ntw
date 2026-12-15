@@ -11,6 +11,9 @@ pkgdesc='Multi-user RDP server that starts a headless Wayland session per user (
 arch=('x86_64')
 url='https://github.com/rcarmo/wrdp'
 license=('MIT')
+# makepkg's LTO turns the C parts of zstd-sys and aws-lc-sys into GCC
+# bitcode, which rust-lld cannot link.
+options=('!lto')
 depends=(
   'ntw'            # the compositor, started by /usr/lib/wrdp/wrdp-compositor
   'pam'
