@@ -17,7 +17,6 @@ depends=(
   'libpipewire'
   'libxkbcommon'
   'mesa'           # libgbm
-  'libva'
   'openh264'       # loaded at run time for H.264
   'wlr-randr'      # wrdp resizes the session with /usr/bin/wlr-randr
   'util-linux'     # /usr/bin/setpriv
@@ -56,8 +55,11 @@ build() {
   export RUSTUP_TOOLCHAIN=stable
   export CARGO_TARGET_DIR=target
   export WRDP_BUILD_REVISION="${_commit:0:7}"
-  # Default features: pam-auth, h264, vaapi, wayland, portal-generic.
-  cargo build --frozen --release
+  # The default features without vaapi: cros-libva 0.0.13 does not build
+  # against current libva (missing fields seg_id_block_size and va_reserved8).
+  # H.264 is still encoded in software through openh264.
+  cargo build --frozen --release --no-default-features \
+    --features pam-auth,h264,wayland,portal-generic
   target/release/wrdp --generate-config > wrdp.ini
 }
 
@@ -67,7 +69,9 @@ check() {
   # sesman::tests::ensure_restarts_dead_compositor_state needs process
   # groups that a build chroot may not give; it fails there without the
   # patches too.
-  cargo test --frozen --release --lib -- --skip sesman::tests::ensure_restarts_dead_compositor_state
+  cargo test --frozen --release --lib --no-default-features \
+    --features pam-auth,h264,wayland,portal-generic \
+    -- --skip sesman::tests::ensure_restarts_dead_compositor_state
 }
 
 package() {
