@@ -141,7 +141,7 @@ func (w *Workspaces[T]) FocusWindow(v T) bool {
 			return true
 		}
 		if j := w.list[i].Index(v); j >= 0 {
-			w.list[i].cur = j
+			w.list[i].SelectIndex(j)
 			w.floatFocus[i] = false
 			w.cur = i
 			return true
