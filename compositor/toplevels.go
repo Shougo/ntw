@@ -36,7 +36,7 @@ func (l *listedToplevel) add(v *xdgView) {
 				// As xdg-activation: only a window in a tab or
 				// floating on a workspace (not one pinned to an
 				// output) is brought to the front.
-				if s.ws.contains(v) {
+				if s.ws.Contains(v) {
 					s.focusView(v)
 				}
 			})

@@ -158,7 +158,7 @@ func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
 		// Fullscreen on another output than the tabs' (wl-mirror):
 		// pinned there.
 		if o := s.pinTarget(v.tl.requested.fullscreen_output); on && o != nil &&
-			(s.ws.contains(v) || s.pinnedOutput(v) != nil) {
+			(s.ws.Contains(v) || s.pinnedOutput(v) != nil) {
 			s.pin(v, o)
 			return
 		}
@@ -170,7 +170,7 @@ func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
 				return
 			}
 		}
-		if s.ws.contains(v) {
+		if s.ws.Contains(v) {
 			// Fullscreen is for tabs: a floating window that asks for it
 			// becomes the current tab first.
 			if on && v.floating {

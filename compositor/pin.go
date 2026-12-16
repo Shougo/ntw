@@ -34,7 +34,7 @@ func (s *Server) pin(v View, o *output) {
 	if v.Floating() {
 		v.SetFloating(false, 0, 0)
 	}
-	s.ws.remove(v)
+	s.ws.Remove(v)
 	o.pinned = v
 	debugf("pin: app_id=%q on %s", v.AppID(), o.name)
 	v.SetFullscreen(true)
@@ -52,7 +52,7 @@ func (s *Server) unpin(o *output) {
 	o.pinned = nil
 	debugf("unpin: app_id=%q", v.AppID())
 	v.SetFullscreen(false)
-	s.ws.add(v)
+	s.ws.Add(v)
 	s.arrange()
 }
 

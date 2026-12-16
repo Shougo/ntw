@@ -1,4 +1,4 @@
-package compositor
+package tabs
 
 import (
 	"fmt"
@@ -8,9 +8,9 @@ import (
 	"go.ymotongpoo.com/pbt"
 )
 
-// tabsModel is what the stateful test expects of tabs[int]: a plain slice
+// tabsModel is what the stateful test expects of List[int]: a plain slice
 // of tab ids and the current tab held by its id rather than its index, so
-// that it does not repeat the index arithmetic of tabs.
+// that it does not repeat the index arithmetic of List.
 type tabsModel struct {
 	ids  []int
 	cur  int // id of the current tab; noTab when ids is empty
@@ -76,14 +76,14 @@ func (m tabsModel) selectAt(i int) tabsModel {
 // tabsSnapshot is what a command reads back from the system after running.
 type tabsSnapshot struct {
 	items []int
-	cur   int // value of current(); noTab when it reports false
+	cur   int // value of Current(); noTab when it reports false
 	ok    bool
-	ret   bool // return value of remove or selectIndex
+	ret   bool // return value of Remove or SelectIndex
 }
 
-func snapshot(tb *tabs[int], ret bool) tabsSnapshot {
+func snapshot(tb *List[int], ret bool) tabsSnapshot {
 	s := tabsSnapshot{items: slices.Clone(tb.items), cur: noTab, ret: ret}
-	if v, ok := tb.current(); ok {
+	if v, ok := tb.Current(); ok {
 		s.cur, s.ok = v, true
 	}
 	return s
@@ -114,10 +114,10 @@ func checkTabs(got tabsSnapshot, want tabsModel) error {
 }
 
 // TestTabsStateful runs random sequences of open, close and switch on
-// tabs[int] and checks the result after every step against tabsModel.
+// List[int] and checks the result after every step against tabsModel.
 func TestTabsStateful(t *testing.T) {
 	pbt.Check(t, func(t *pbt.T) {
-		tb := &tabs[int]{}
+		tb := &List[int]{}
 		var m tabsModel
 		closedLast, reopened := false, false
 
@@ -146,7 +146,7 @@ func TestTabsStateful(t *testing.T) {
 					if len(tb.items) == 0 && closedLast {
 						reopened = true
 					}
-					tb.add(id)
+					tb.Add(id)
 					return false
 				},
 				tabsModel.open, nil))
@@ -156,7 +156,7 @@ func TestTabsStateful(t *testing.T) {
 				return cmd("close", []any{id},
 					func() bool { return slices.Contains(m.ids, id) },
 					func() bool {
-						ok := tb.remove(id)
+						ok := tb.Remove(id)
 						if len(tb.items) == 0 {
 							closedLast = true
 						}
@@ -166,17 +166,17 @@ func TestTabsStateful(t *testing.T) {
 			})
 		}
 		next := pbt.Just(cmd("next", nil, nil,
-			func() bool { tb.next(); return false },
+			func() bool { tb.Next(); return false },
 			func(m tabsModel) tabsModel { return m.step(1) }, nil))
 		prev := pbt.Just(cmd("prev", nil, nil,
-			func() bool { tb.prev(); return false },
+			func() bool { tb.Prev(); return false },
 			func(m tabsModel) tabsModel { return m.step(-1) }, nil))
-		// selectIndex is also given one index out of range on each side.
+		// SelectIndex is also given one index out of range on each side.
 		selectTab := func() pbt.CommandGen {
 			return pbt.Map(pbt.IntRange(-1, len(m.ids)), func(i int) pbt.Command {
 				valid := func(m tabsModel) bool { return i >= 0 && i < len(m.ids) }
 				return cmd("select", []any{i}, nil,
-					func() bool { return tb.selectIndex(i) },
+					func() bool { return tb.SelectIndex(i) },
 					func(m tabsModel) tabsModel { return m.selectAt(i) }, valid)
 			})
 		}

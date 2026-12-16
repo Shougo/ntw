@@ -42,17 +42,3 @@ func TestFullscreenCommandWithoutWindow(t *testing.T) {
 		t.Error("floating up succeeded")
 	}
 }
-
-func TestWorkspacesContains(t *testing.T) {
-	var w workspaces[int]
-	w.add(1)
-	w.switchTo(3)
-	w.add(2)
-	if !w.contains(1) || !w.contains(2) || w.contains(3) {
-		t.Errorf("contains: 1=%v 2=%v 3=%v", w.contains(1), w.contains(2), w.contains(3))
-	}
-	w.remove(1)
-	if w.contains(1) {
-		t.Error("removed view still contained")
-	}
-}

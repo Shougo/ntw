@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/Shougo/ntw/internal/tabs"
 )
 
 // viewBox is the area of the primary output left for windows: everything
@@ -41,7 +43,7 @@ func (s *Server) arrange() {
 	}
 	// Views on other workspaces get their size too, so switching
 	// workspaces shows them at the right size at once.
-	s.ws.all(func(v View) {
+	s.ws.All(func(v View) {
 		if v.Floating() {
 			if a, ok := s.viewBox(); ok {
 				v.PlaceFloating(a)
@@ -68,7 +70,7 @@ func (s *Server) setFullscreen(v View, on bool) {
 
 // currentFullscreen says whether the view on screen is fullscreen.
 func (s *Server) currentFullscreen() bool {
-	v, ok := s.ws.current().current()
+	v, ok := s.ws.Current().Current()
 	return ok && v.Fullscreen()
 }
 
@@ -78,14 +80,14 @@ func (s *Server) showCurrent() {
 	if s.shuttingDown {
 		return
 	}
-	cur, _ := s.ws.current().current()
-	floats := s.ws.currentFloats()
-	s.ws.all(func(v View) { v.SetVisible(v == cur || slices.Contains(floats, v)) })
+	cur, _ := s.ws.Current().Current()
+	floats := s.ws.CurrentFloats()
+	s.ws.All(func(v View) { v.SetVisible(v == cur || slices.Contains(floats, v)) })
 	// Stack the floating views in their order, the focused one on top.
 	for _, v := range floats {
 		v.Raise()
 	}
-	if v, ok := s.ws.focused(); ok {
+	if v, ok := s.ws.Focused(); ok {
 		s.focus(v)
 	} else {
 		s.focus(nil)
@@ -158,7 +160,7 @@ func (s *Server) refocusKeyboard() {
 // on screen, or on workspace n (1-based) when a rule says so; the screen
 // then stays where it is, as with sway's assign.
 func (s *Server) addView(v View, n int) {
-	s.ws.addTo(n, v)
+	s.ws.AddTo(n, v)
 	s.arrange()
 }
 
@@ -169,7 +171,7 @@ func (s *Server) floatAt(lx, ly int) (View, uint32) {
 	if s.locked {
 		return nil, 0
 	}
-	floats := s.ws.currentFloats()
+	floats := s.ws.CurrentFloats()
 	for i := len(floats) - 1; i >= 0; i-- {
 		v := floats[i]
 		g := v.Geometry()
@@ -203,7 +205,7 @@ func (s *Server) modPressed() bool {
 // addFloatView is called when a floating view is mapped. It floats on the
 // workspace on screen, or on workspace n, on top and focused.
 func (s *Server) addFloatView(v View, n int) {
-	s.ws.addFloatTo(n, v)
+	s.ws.AddFloatTo(n, v)
 	s.arrange()
 }
 
@@ -211,7 +213,7 @@ func (s *Server) addFloatView(v View, n int) {
 // "floating" command does. A tab that starts floating gets half the width
 // and height of the window area, as it has no smaller size of its own.
 func (s *Server) setFloating(v View, on bool) {
-	if !s.ws.setFloating(v, on) {
+	if !s.ws.SetFloating(v, on) {
 		return
 	}
 	w, h := 0, 0
@@ -226,7 +228,7 @@ func (s *Server) setFloating(v View, on bool) {
 // its workspace comes on screen, a floating view is raised, a tab becomes
 // the current tab.
 func (s *Server) focusView(v View) {
-	if s.ws.focusWindow(v) {
+	if s.ws.FocusWindow(v) {
 		s.showCurrent()
 	}
 }
@@ -240,7 +242,7 @@ func (s *Server) removeView(v View) {
 		}
 		return
 	}
-	found, onCurrent := s.ws.remove(v)
+	found, onCurrent := s.ws.Remove(v)
 	if !found {
 		return
 	}
@@ -259,41 +261,41 @@ func (s *Server) removeView(v View) {
 
 // selectTab shows the i-th tab of the current workspace and focuses it.
 func (s *Server) selectTab(i int) {
-	if s.ws.current().selectIndex(i) {
-		s.ws.focusTab()
+	if s.ws.Current().SelectIndex(i) {
+		s.ws.FocusTab()
 		s.showCurrent()
 	}
 }
 
 func (s *Server) nextView() {
-	s.ws.focusTab()
-	s.ws.current().next()
+	s.ws.FocusTab()
+	s.ws.Current().Next()
 	s.showCurrent()
 }
 
 func (s *Server) prevView() {
-	s.ws.focusTab()
-	s.ws.current().prev()
+	s.ws.FocusTab()
+	s.ws.Current().Prev()
 	s.showCurrent()
 }
 
 // moveView moves the current tab d places in the bar (-1: left, 1: right).
 func (s *Server) moveView(d int) {
-	if s.ws.current().moveCurrent(d) {
+	if s.ws.Current().MoveCurrent(d) {
 		s.updateBar()
 	}
 }
 
 // switchWorkspace shows workspace n (1-based).
 func (s *Server) switchWorkspace(n int) {
-	if s.ws.switchTo(n) {
+	if s.ws.SwitchTo(n) {
 		s.showCurrent()
 	}
 }
 
 // stepWorkspace shows the next (1) or previous (-1) workspace with windows.
 func (s *Server) stepWorkspace(d int) {
-	if s.ws.step(d) {
+	if s.ws.Step(d) {
 		s.showCurrent()
 	}
 }
@@ -302,14 +304,14 @@ func (s *Server) stepWorkspace(d int) {
 // workspace n (1-based). The workspace on screen stays, as with sway's
 // "move container to workspace".
 func (s *Server) moveViewToWorkspace(n int) {
-	if s.ws.moveCurrentTo(n) {
+	if s.ws.MoveCurrentTo(n) {
 		s.showCurrent()
 	}
 }
 
 // closeView closes the focused view, floating or not.
 func (s *Server) closeView() {
-	if v, ok := s.ws.focused(); ok {
+	if v, ok := s.ws.Focused(); ok {
 		v.Close()
 	}
 }
@@ -349,18 +351,18 @@ func cmdWorkspace(s *Server, args []string) (string, error) {
 	return "", nil
 }
 
-// workspaceNumber parses a workspace number from 1 to numWorkspaces.
+// workspaceNumber parses a workspace number from 1 to tabs.NumWorkspaces.
 func workspaceNumber(s string) (int, error) {
 	n, err := strconv.Atoi(s)
-	if err != nil || n < 1 || n > numWorkspaces {
-		return 0, fmt.Errorf("workspace wants a number from 1 to %d, not %q", numWorkspaces, s)
+	if err != nil || n < 1 || n > tabs.NumWorkspaces {
+		return 0, fmt.Errorf("workspace wants a number from 1 to %d, not %q", tabs.NumWorkspaces, s)
 	}
 	return n, nil
 }
 
 func cmdFloating(s *Server, args []string) (string, error) {
-	v, ok := s.ws.focused()
-	on, err := toggleArg(ok && s.ws.isFloat(v), args)
+	v, ok := s.ws.Focused()
+	on, err := toggleArg(ok && s.ws.IsFloat(v), args)
 	if err != nil || !ok {
 		return "", err
 	}
@@ -369,7 +371,7 @@ func cmdFloating(s *Server, args []string) (string, error) {
 }
 
 func cmdFullscreen(s *Server, args []string) (string, error) {
-	v, ok := s.ws.current().current()
+	v, ok := s.ws.Current().Current()
 	cur := ok && v.Fullscreen()
 	on, err := toggleArg(cur, args)
 	if err != nil || !ok {

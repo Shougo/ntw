@@ -147,9 +147,9 @@ func (s *Server) updateBar() {
 	// The bars sit inside the area layer surfaces leave free.
 	a := s.primary.usableBox()
 
-	cur, _ := s.ws.current().current()
-	tabs := make([]bar.Tab, len(s.ws.current().items))
-	for i, v := range s.ws.current().items {
+	cur, _ := s.ws.Current().Current()
+	tabs := make([]bar.Tab, s.ws.Current().Len())
+	for i, v := range s.ws.Current().Items() {
 		title := v.Title()
 		if title == "" {
 			title = v.AppID()
@@ -218,10 +218,10 @@ func (s *Server) modHeld(held bool) {
 // number of each.
 func (s *Server) barWorkspaces() ([]bar.Workspace, []int) {
 	var wss []bar.Workspace
-	ns := s.ws.nonEmpty()
+	ns := s.ws.NonEmpty()
 	for _, n := range ns {
 		wss = append(wss, bar.Workspace{Name: workspaceLabel(n, s.wsNames[n-1]),
-			Focused: n == s.ws.number(), Urgent: s.ws.anyOn(n, View.Urgent)})
+			Focused: n == s.ws.Number(), Urgent: s.ws.AnyOn(n, View.Urgent)})
 	}
 	return wss, ns
 }
@@ -254,9 +254,9 @@ func (s *Server) barTargetAt(lx, ly int) (barTarget, bool) {
 		return barTarget{}, false
 	}
 	switch {
-	case ly >= a.y && ly < a.y+b.height && len(s.ws.current().items) > 0:
+	case ly >= a.y && ly < a.y+b.height && s.ws.Current().Len() > 0:
 		// The bars are laid out in image pixels.
-		if i := bar.TabAt(b.px(a.w), len(s.ws.current().items), b.px(lx-a.x)); i >= 0 {
+		if i := bar.TabAt(b.px(a.w), s.ws.Current().Len(), b.px(lx-a.x)); i >= 0 {
 			return barTarget{tab: i + 1}, true
 		}
 		return barTarget{}, true

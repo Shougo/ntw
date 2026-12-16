@@ -17,7 +17,7 @@ func (s *Server) initActivation() {
 	s.signals.on(&a.events.request_activate, func(data unsafe.Pointer) {
 		ev := (*C.struct_wlr_xdg_activation_v1_request_activate_event)(data)
 		v := s.viewOf(ev.surface)
-		if v == nil || !s.ws.contains(v) {
+		if v == nil || !s.ws.Contains(v) {
 			return
 		}
 		if ev.token.seat == nil {
@@ -36,7 +36,7 @@ func (s *Server) initBell() {
 	bell := C.wlr_xdg_system_bell_v1_create(s.display, 1)
 	s.signals.on(&bell.events.ring, func(data unsafe.Pointer) {
 		ev := (*C.struct_wlr_xdg_system_bell_v1_ring_event)(data)
-		if v := s.viewOf(ev.surface); v != nil && s.ws.contains(v) {
+		if v := s.viewOf(ev.surface); v != nil && s.ws.Contains(v) {
 			s.markUrgent(v)
 		}
 	})

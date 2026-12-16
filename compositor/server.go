@@ -15,6 +15,7 @@ import (
 	"unsafe"
 
 	"github.com/Shougo/ntw/bar"
+	"github.com/Shougo/ntw/internal/tabs"
 	"github.com/Shougo/ntw/ipc"
 )
 
@@ -109,7 +110,7 @@ type Server struct {
 	repeat   repeat
 	touchpad touchpadConfig
 
-	ws      workspaces[View]
+	ws      tabs.Workspaces[View]
 	focused View
 	// layerFocus is a layer surface that has the keyboard instead of
 	// focused, such as a launcher.
@@ -125,7 +126,7 @@ type Server struct {
 	// ("lid"), as last toggled.
 	switchStates map[string]string
 	// wsNames are the names "workspace N name NAME" gave; "" for none.
-	wsNames  [numWorkspaces]string
+	wsNames  [tabs.NumWorkspaces]string
 	initPath string
 
 	ipc       *ipc.Server

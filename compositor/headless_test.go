@@ -295,20 +295,20 @@ func TestHeadlessWorkspaces(t *testing.T) {
 	s.addView(a, 0)
 	s.addView(b, 3) // a rule's "workspace 3": the screen stays
 
-	if !a.visible || b.visible || s.ws.number() != 1 {
-		t.Errorf("b opened on workspace 3 took the screen (workspace %d)", s.ws.number())
+	if !a.visible || b.visible || s.ws.Number() != 1 {
+		t.Errorf("b opened on workspace 3 took the screen (workspace %d)", s.ws.Number())
 	}
 	run(t, s, "workspace", "3")
 	if a.visible || !b.visible || !b.active {
 		t.Error("workspace 3 does not show b")
 	}
 	run(t, s, "workspace", "prev")
-	if s.ws.number() != 1 || !a.visible {
-		t.Errorf("workspace prev went to %d", s.ws.number())
+	if s.ws.Number() != 1 || !a.visible {
+		t.Errorf("workspace prev went to %d", s.ws.Number())
 	}
 	// The window goes; the screen stays.
 	run(t, s, "tab", "move", "workspace", "5")
-	if s.ws.number() != 1 || a.visible || s.focused != nil {
+	if s.ws.Number() != 1 || a.visible || s.focused != nil {
 		t.Error("tab move workspace 5 did not send a away")
 	}
 	run(t, s, "workspace", "5")
@@ -344,7 +344,7 @@ func TestHeadlessFullscreenAndFloating(t *testing.T) {
 		t.Error("the floating window is not shown with the focus")
 	}
 	run(t, s, "floating", "disable")
-	if v.floating || !s.ws.contains(v) || s.ws.isFloat(v) {
+	if v.floating || !s.ws.Contains(v) || s.ws.IsFloat(v) {
 		t.Error("floating disable did not make it a tab again")
 	}
 }
@@ -387,9 +387,9 @@ func TestHeadlessPinned(t *testing.T) {
 		t.Fatalf("%s is not a pin target", right)
 	}
 	s.pin(mirror, o)
-	if s.ws.contains(mirror) || !mirror.fullscreen || !mirror.visible || mirror.area != o.box() {
+	if s.ws.Contains(mirror) || !mirror.fullscreen || !mirror.visible || mirror.area != o.box() {
 		t.Errorf("pinned: in tabs=%v fullscreen=%v visible=%v area=%v",
-			s.ws.contains(mirror), mirror.fullscreen, mirror.visible, mirror.area)
+			s.ws.Contains(mirror), mirror.fullscreen, mirror.visible, mirror.area)
 	}
 	if !tab.visible || s.focused != View(tab) {
 		t.Error("the tab is not shown while wl-mirror is pinned")
@@ -400,9 +400,9 @@ func TestHeadlessPinned(t *testing.T) {
 
 	// Its output going out of use brings it back as the current tab.
 	run(t, s, "output", right, "disable")
-	if o.pinned != nil || !s.ws.contains(mirror) || mirror.fullscreen || !mirror.visible {
+	if o.pinned != nil || !s.ws.Contains(mirror) || mirror.fullscreen || !mirror.visible {
 		t.Errorf("after disable: pinned=%v in tabs=%v fullscreen=%v",
-			o.pinned != nil, s.ws.contains(mirror), mirror.fullscreen)
+			o.pinned != nil, s.ws.Contains(mirror), mirror.fullscreen)
 	}
 }
 
@@ -434,10 +434,10 @@ func TestHeadlessPinnedOutputBecomesPrimary(t *testing.T) {
 	s.pin(mirror, o)
 	// The tabs come to its output: it joins them, as the current tab.
 	run(t, s, "output", right, "primary")
-	if o.pinned != nil || !s.ws.contains(mirror) || mirror.fullscreen ||
+	if o.pinned != nil || !s.ws.Contains(mirror) || mirror.fullscreen ||
 		!mirror.visible || mirror.area != windowArea(t, s, right) {
 		t.Errorf("pinned=%v in tabs=%v fullscreen=%v visible=%v area=%v",
-			o.pinned != nil, s.ws.contains(mirror), mirror.fullscreen, mirror.visible, mirror.area)
+			o.pinned != nil, s.ws.Contains(mirror), mirror.fullscreen, mirror.visible, mirror.area)
 	}
 }
 
@@ -451,7 +451,7 @@ func TestHeadlessTabOrderAndUrgent(t *testing.T) {
 	}
 	order := func() []string {
 		var titles []string
-		for _, v := range s.ws.current().items {
+		for _, v := range s.ws.Current().Items() {
 			titles = append(titles, v.Title())
 		}
 		return titles

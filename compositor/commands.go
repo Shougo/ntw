@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"strings"
 
+	"github.com/Shougo/ntw/internal/tabs"
 	"github.com/Shougo/ntw/ipc"
 )
 
@@ -102,7 +103,7 @@ func (s *Server) reload() {
 	s.bindings = nil
 	s.switchBindings = nil
 	s.rules = nil
-	s.wsNames = [numWorkspaces]string{}
+	s.wsNames = [tabs.NumWorkspaces]string{}
 	s.runInit(true)
 }
 

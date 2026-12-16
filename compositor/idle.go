@@ -93,10 +93,10 @@ func (s *Server) surfaceOnScreen(surf *C.struct_wlr_surface) bool {
 		if s.pinnedOutput(v) != nil {
 			return true
 		}
-		if cur, ok := s.ws.current().current(); ok && cur == v {
+		if cur, ok := s.ws.Current().Current(); ok && cur == v {
 			return true
 		}
-		return slices.Contains(s.ws.currentFloats(), v)
+		return slices.Contains(s.ws.CurrentFloats(), v)
 	}
 	return bool(C.wlr_surface_get_root_surface(surf).mapped)
 }
