@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build wrdp_VERSION_amd64.deb: the wrdp RDP server set up to run ntw
 # (contrib/wrdp/wrdp-compositor). The source is pinned to the commit the
-# Arch PKGBUILD uses, with the same patch. wrdp needs Rust 1.94 or
+# Arch PKGBUILD uses, with its patches if any. wrdp needs Rust 1.94 or
 # later, newer than Ubuntu 26.04's rustc, so this builds with rustup's
 # stable toolchain.
 set -eu
@@ -26,6 +26,7 @@ git clone https://github.com/rcarmo/wrdp.git "$work/wrdp"
 cd "$work/wrdp"
 git checkout -q "$commit"
 for patch in "$arch_dir"/*.patch; do
+	[ -e "$patch" ] || continue
 	git apply "$patch"
 done
 target=${CARGO_TARGET_DIR:-target}

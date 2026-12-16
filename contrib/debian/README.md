@@ -21,6 +21,6 @@ sudo apt install ./out/wrdp_*.deb
   command downloads it.
 - build-wrdp.sh: wrdp needs a newer Rust than 26.04's, so it installs
   rustup and builds with its stable toolchain. It uses the commit and the
-  patches of contrib/arch/wrdp.
+  patches, if any, of contrib/arch/wrdp.
 - wrdp's package prints the remaining steps after it is installed: the
   TLS certificate, `loginctl enable-linger`, and enabling wrdp.service.

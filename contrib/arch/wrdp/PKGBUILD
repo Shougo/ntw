@@ -1,12 +1,11 @@
 # Maintainer: Shougo <Shougo.Matsu at gmail dot com>
 #
-# wrdp has no release tags yet: pinned to a commit. The patch is
-# rcarmo/wrdp pull request #2 (commits 2004488 and 88e9307); drop it once
-# it is merged.
+# wrdp has no release tags yet: pinned to a commit. Put patches for
+# unmerged fixes in source=() and prepare(), and drop them once merged.
 
 pkgname=wrdp
-_commit=7254014766e78db3b3924559609289a93f6e771b
-pkgver=0.1.1.r10.7254014
+_commit=2f9c50bc9fad94e80d43e50163479f2879df0fb1
+pkgver=0.1.1.r15.2f9c50b
 pkgrel=1
 pkgdesc='Multi-user RDP server that starts a headless Wayland session per user (set up for ntw)'
 arch=('x86_64')
@@ -38,14 +37,12 @@ backup=('etc/wrdp/wrdp.ini' 'etc/pam.d/wrdp')
 install=wrdp.install
 source=(
   "git+$url.git#commit=$_commit"
-  '0001-clipboard-stale-cache.patch'
   'wrdp-compositor'
   'wrdp-openh264'
   'wrdp.pam'
   'wrdp.service'
 )
 sha256sums=('SKIP'
-            '9a3a9fb6aad738ede358fd2b762d37dfcf19cb42e9f7f8a6221d54eb7daf1a29'
             '4c67ecf58d3e745ebc432268c6f8838467504f75da2e0c42ff2433137c868055'
             '3c928a9fc6d7d37385caaf7cdab2771454751829e0291d9d6409b9b28b987f3d'
             '6e63e1cd8b9fd53bb1165ee8cd7e21c2f0364850eb0001ee49bd072246b51dce'
@@ -53,7 +50,6 @@ sha256sums=('SKIP'
 
 prepare() {
   cd "$pkgname"
-  git apply "$srcdir/0001-clipboard-stale-cache.patch"
   export RUSTUP_TOOLCHAIN=stable
   cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
 }
@@ -92,8 +88,7 @@ check() {
   install -dm700 "$XDG_RUNTIME_DIR"
   unset WAYLAND_DISPLAY
   # sesman::tests::ensure_restarts_dead_compositor_state needs process
-  # groups that a build chroot may not give; it fails there without the
-  # patch too.
+  # groups that a build chroot may not give.
   cargo test --frozen --release --lib --no-default-features \
     --features pam-auth,h264,wayland,portal-generic \
     -- --skip sesman::tests::ensure_restarts_dead_compositor_state

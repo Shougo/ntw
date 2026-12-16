@@ -64,8 +64,8 @@ client disconnects, and the next login returns to it. Keyboard, mouse,
 the clipboard and resizing to the client's window work through the
 Wayland protocols ntw already has.
 
-wrdp has no release yet, and wrdp 7254014 needs one fix to work with
-ntw: rcarmo/wrdp#2 (copying from ntw to the client). Then:
+wrdp has no release yet; use 2f9c50b or later, which has the fixes ntw
+needs (rcarmo/wrdp#2, #3 and #5). Then:
 
 ```sh
 # wrdp starts /usr/lib/wrdp/wrdp-compositor; make that ntw
