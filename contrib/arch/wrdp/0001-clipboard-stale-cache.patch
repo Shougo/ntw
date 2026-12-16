@@ -1,210 +1,608 @@
-From 20044881c4567441385f213f86fb4313f64e61ce Mon Sep 17 00:00:00 2001
-From: Shougo <shougo.matsu@gmail.com>
-Date: Mon, 14 Dec 2026 08:39:54 +0000
-Subject: [PATCH 1/2] Do not serve the local clipboard cache after losing the
- selection
-
-The ext and wlr data-control backends keep the data of their own
-SetSelection to read it back without a round trip. The cache was never
-invalidated, so after another Wayland client took the selection,
-read_selection kept returning the RDP client's old data: copying in the
-session and pasting in the RDP client pasted the previous client copy.
-
-Count the cancellations of our data source in the shared clipboard
-state, record the count when the cache is filled, and serve the cache
-only while the count is unchanged. Otherwise the data is read from the
-compositor's current offer.
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_016iJgAMNSX6swHfYvHg7uUB
----
- .../services/clipboard/ext_backend.rs         | 37 ++++++++++++++++++-
- .../services/clipboard/wlr_backend.rs         | 37 ++++++++++++++++++-
- .../xdg_desktop/wayland/data_control.rs       |  9 +++++
- 3 files changed, 81 insertions(+), 2 deletions(-)
-
 diff --git a/src/desktop/portal/xdg_desktop/services/clipboard/ext_backend.rs b/src/desktop/portal/xdg_desktop/services/clipboard/ext_backend.rs
-index f6898bf..1c9fec6 100644
+index f6898bf..0261c58 100644
 --- a/src/desktop/portal/xdg_desktop/services/clipboard/ext_backend.rs
 +++ b/src/desktop/portal/xdg_desktop/services/clipboard/ext_backend.rs
-@@ -41,6 +41,10 @@ pub struct ExtClipboardBackend {
+@@ -41,6 +41,9 @@ pub struct ExtClipboardBackend {
      local_data: HashMap<String, Vec<u8>>,
      /// MIME types from our last SetSelection (for immediate read-back).
      local_mime_types: Vec<String>,
-+    /// `SharedClipboardState::source_cancellations` when the local cache
-+    /// was filled; a different value means another client owns the
-+    /// selection now and the cache must not be served.
-+    local_generation: u64,
++    /// Selection id of the local cache: served only while
++    /// `SharedClipboardState::is_local_selection` holds for it.
++    local_selection: Option<u64>,
  }
  
  impl ExtClipboardBackend {
-@@ -54,6 +58,7 @@ impl ExtClipboardBackend {
+@@ -54,6 +57,7 @@ impl ExtClipboardBackend {
              shared_clipboard,
              local_data: HashMap::new(),
              local_mime_types: Vec::new(),
-+            local_generation: 0,
++            local_selection: None,
          }
      }
  }
-@@ -84,6 +89,11 @@ impl ClipboardBackend for ExtClipboardBackend {
+@@ -84,14 +88,24 @@ impl ClipboardBackend for ExtClipboardBackend {
          // Cache locally for immediate read-back
          self.local_mime_types.clone_from(&data.mime_types);
          self.local_data.clone_from(&data.data);
-+        self.local_generation = self
++        let selection_id = self
 +            .shared_clipboard
 +            .lock()
-+            .map(|shared| shared.source_cancellations)
-+            .unwrap_or(u64::MAX);
++            .map_err(|e| PortalError::Wayland(format!("Clipboard state poisoned: {e}")))?
++            .begin_local_selection();
++        self.local_selection = Some(selection_id);
  
          // Send command to event loop to create data control source
          self.clipboard_tx
-@@ -106,7 +116,12 @@ impl ClipboardBackend for ExtClipboardBackend {
+             .send(ClipboardCommand::SetSelection {
+                 mime_types: data.mime_types,
+                 data: data.data,
++                selection_id,
+             })
+             .map_err(|e| {
++                if let Ok(mut shared) = self.shared_clipboard.lock() {
++                    shared.abandon_local_selection(selection_id);
++                }
+                 PortalError::Wayland(format!("Failed to send SetSelection command: {e}"))
+             })?;
+ 
+@@ -106,7 +120,13 @@ impl ClipboardBackend for ExtClipboardBackend {
  
      fn read_selection(&self, mime_type: &str) -> Result<Option<Vec<u8>>> {
          // Check if we have locally cached data (from our own SetSelection)
 -        if let Some(data) = self.local_data.get(mime_type) {
 +        // Serve it only while our own source still holds the selection.
-+        let ours = self
-+            .shared_clipboard
-+            .lock()
-+            .is_ok_and(|shared| shared.source_cancellations == self.local_generation);
++        let ours = self.local_selection.is_some_and(|id| {
++            self.shared_clipboard
++                .lock()
++                .is_ok_and(|shared| shared.is_local_selection(id))
++        });
 +        if ours && let Some(data) = self.local_data.get(mime_type) {
              return Ok(Some(data.clone()));
          }
  
-@@ -343,4 +358,24 @@ mod tests {
+@@ -248,6 +268,7 @@ fn read_pipe_data(read_fd: OwnedFd) -> Result<Option<Vec<u8>>> {
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++    use crate::desktop::portal::xdg_desktop::wayland::data_control::DataControlState;
+ 
+     fn make_test_backend() -> ExtClipboardBackend {
+         let (tx, _rx) = mpsc::channel();
+@@ -343,4 +364,94 @@ mod tests {
          let shared = shared.lock().unwrap();
          assert!(shared.on_change.is_some());
      }
 +
-+    #[test]
-+    fn test_local_cache_not_served_after_source_cancelled() {
-+        let (tx, _rx) = mpsc::channel();
-+        let shared = Arc::new(Mutex::new(SharedClipboardState::default()));
-+        let mut backend = ExtClipboardBackend::new(tx, Arc::clone(&shared));
-+
++    fn backend_with_local_copy() -> (
++        ExtClipboardBackend,
++        DataControlState,
++        mpsc::Receiver<ClipboardCommand>,
++    ) {
++        let (tx, rx) = mpsc::channel();
++        let state = DataControlState::default();
++        let mut backend = ExtClipboardBackend::new(tx, Arc::clone(&state.shared_state));
 +        backend
 +            .set_clipboard(ClipboardData {
 +                mime_types: vec!["text/plain".to_string()],
 +                data: HashMap::from([("text/plain".to_string(), b"from-client".to_vec())]),
 +            })
 +            .unwrap();
++        (backend, state, rx)
++    }
++
++    #[test]
++    fn test_local_cache_served_while_set_selection_pending() {
++        let (backend, _state, _rx) = backend_with_local_copy();
++
++        let data = backend.read_selection("text/plain").unwrap();
++        assert_eq!(data.as_deref(), Some(&b"from-client"[..]));
++    }
++
++    #[test]
++    fn test_local_cache_not_served_after_source_cancelled() {
++        let (backend, mut state, rx) = backend_with_local_copy();
++        let ClipboardCommand::SetSelection { selection_id, .. } = rx.try_recv().unwrap() else {
++            panic!("expected SetSelection");
++        };
++        state.install_selection_for_test(selection_id);
 +
 +        // Another client takes the selection: our source is cancelled and
 +        // the compositor no longer offers text/plain.
-+        shared.lock().unwrap().source_cancellations += 1;
++        state.on_source_cancelled();
 +
 +        assert!(backend.read_selection("text/plain").unwrap().is_none());
 +    }
++
++    #[test]
++    fn test_local_cache_not_served_after_device_finished() {
++        let (backend, mut state, _rx) = backend_with_local_copy();
++
++        state.on_device_finished();
++
++        assert!(backend.read_selection("text/plain").unwrap().is_none());
++    }
++
++    #[test]
++    fn test_local_cache_not_served_after_installed_device_finished() {
++        let (backend, mut state, rx) = backend_with_local_copy();
++        let ClipboardCommand::SetSelection { selection_id, .. } = rx.try_recv().unwrap() else {
++            panic!("expected SetSelection");
++        };
++        state.install_selection_for_test(selection_id);
++
++        state.on_device_finished();
++
++        assert!(backend.read_selection("text/plain").unwrap().is_none());
++    }
++
++    #[test]
++    fn test_previous_source_cancel_keeps_new_local_cache() {
++        // The source of an earlier selection is cancelled after the backend
++        // requested a new one but before the Wayland thread installed it.
++        let (mut backend, mut state, rx) = backend_with_local_copy();
++        let ClipboardCommand::SetSelection { selection_id, .. } = rx.try_recv().unwrap() else {
++            panic!("expected SetSelection");
++        };
++        state.install_selection_for_test(selection_id);
++        backend
++            .set_clipboard(ClipboardData {
++                mime_types: vec!["text/plain".to_string()],
++                data: HashMap::from([("text/plain".to_string(), b"newer".to_vec())]),
++            })
++            .unwrap();
++        let ClipboardCommand::SetSelection { selection_id, .. } = rx.try_recv().unwrap() else {
++            panic!("expected SetSelection");
++        };
++
++        state.on_source_cancelled();
++        let data = backend.read_selection("text/plain").unwrap();
++        assert_eq!(data.as_deref(), Some(&b"newer"[..]));
++
++        state.install_selection_for_test(selection_id);
++        let data = backend.read_selection("text/plain").unwrap();
++        assert_eq!(data.as_deref(), Some(&b"newer"[..]));
++    }
  }
 diff --git a/src/desktop/portal/xdg_desktop/services/clipboard/wlr_backend.rs b/src/desktop/portal/xdg_desktop/services/clipboard/wlr_backend.rs
-index f50be11..3db811a 100644
+index f50be11..85c6fb4 100644
 --- a/src/desktop/portal/xdg_desktop/services/clipboard/wlr_backend.rs
 +++ b/src/desktop/portal/xdg_desktop/services/clipboard/wlr_backend.rs
-@@ -32,6 +32,10 @@ pub struct WlrClipboardBackend {
+@@ -32,6 +32,9 @@ pub struct WlrClipboardBackend {
      local_data: HashMap<String, Vec<u8>>,
      /// MIME types from our last SetSelection (for immediate read-back).
      local_mime_types: Vec<String>,
-+    /// `SharedClipboardState::source_cancellations` when the local cache
-+    /// was filled; a different value means another client owns the
-+    /// selection now and the cache must not be served.
-+    local_generation: u64,
++    /// Selection id of the local cache: served only while
++    /// `SharedClipboardState::is_local_selection` holds for it.
++    local_selection: Option<u64>,
  }
  
  impl WlrClipboardBackend {
-@@ -45,6 +49,7 @@ impl WlrClipboardBackend {
+@@ -45,6 +48,7 @@ impl WlrClipboardBackend {
              shared_clipboard,
              local_data: HashMap::new(),
              local_mime_types: Vec::new(),
-+            local_generation: 0,
++            local_selection: None,
          }
      }
  }
-@@ -74,6 +79,11 @@ impl ClipboardBackend for WlrClipboardBackend {
+@@ -74,13 +78,23 @@ impl ClipboardBackend for WlrClipboardBackend {
  
          self.local_mime_types.clone_from(&data.mime_types);
          self.local_data.clone_from(&data.data);
-+        self.local_generation = self
++        let selection_id = self
 +            .shared_clipboard
 +            .lock()
-+            .map(|shared| shared.source_cancellations)
-+            .unwrap_or(u64::MAX);
++            .map_err(|e| PortalError::Wayland(format!("Clipboard state poisoned: {e}")))?
++            .begin_local_selection();
++        self.local_selection = Some(selection_id);
  
          self.clipboard_tx
              .send(ClipboardCommand::SetSelection {
-@@ -95,7 +105,12 @@ impl ClipboardBackend for WlrClipboardBackend {
+                 mime_types: data.mime_types,
+                 data: data.data,
++                selection_id,
+             })
+             .map_err(|e| {
++                if let Ok(mut shared) = self.shared_clipboard.lock() {
++                    shared.abandon_local_selection(selection_id);
++                }
+                 PortalError::Wayland(format!("Failed to send SetSelection command: {e}"))
+             })?;
+ 
+@@ -95,7 +109,13 @@ impl ClipboardBackend for WlrClipboardBackend {
  
      fn read_selection(&self, mime_type: &str) -> Result<Option<Vec<u8>>> {
          // Check local cache first
 -        if let Some(data) = self.local_data.get(mime_type) {
 +        // Serve it only while our own source still holds the selection.
-+        let ours = self
-+            .shared_clipboard
-+            .lock()
-+            .is_ok_and(|shared| shared.source_cancellations == self.local_generation);
++        let ours = self.local_selection.is_some_and(|id| {
++            self.shared_clipboard
++                .lock()
++                .is_ok_and(|shared| shared.is_local_selection(id))
++        });
 +        if ours && let Some(data) = self.local_data.get(mime_type) {
              return Ok(Some(data.clone()));
          }
  
-@@ -304,4 +319,24 @@ mod tests {
+@@ -235,6 +255,7 @@ fn read_pipe_data(read_fd: OwnedFd) -> Result<Option<Vec<u8>>> {
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++    use crate::desktop::portal::xdg_desktop::wayland::data_control::DataControlState;
+ 
+     fn make_test_backend() -> WlrClipboardBackend {
+         let (tx, _rx) = mpsc::channel();
+@@ -304,4 +325,94 @@ mod tests {
          assert!(backend.write_done(1, true).is_ok());
          assert!(backend.write_done(2, false).is_ok());
      }
 +
-+    #[test]
-+    fn test_local_cache_not_served_after_source_cancelled() {
-+        let (tx, _rx) = mpsc::channel();
-+        let shared = Arc::new(Mutex::new(SharedClipboardState::default()));
-+        let mut backend = WlrClipboardBackend::new(tx, Arc::clone(&shared));
-+
++    fn backend_with_local_copy() -> (
++        WlrClipboardBackend,
++        DataControlState,
++        mpsc::Receiver<ClipboardCommand>,
++    ) {
++        let (tx, rx) = mpsc::channel();
++        let state = DataControlState::default();
++        let mut backend = WlrClipboardBackend::new(tx, Arc::clone(&state.shared_state));
 +        backend
 +            .set_clipboard(ClipboardData {
 +                mime_types: vec!["text/plain".to_string()],
 +                data: HashMap::from([("text/plain".to_string(), b"from-client".to_vec())]),
 +            })
 +            .unwrap();
++        (backend, state, rx)
++    }
++
++    #[test]
++    fn test_local_cache_served_while_set_selection_pending() {
++        let (backend, _state, _rx) = backend_with_local_copy();
++
++        let data = backend.read_selection("text/plain").unwrap();
++        assert_eq!(data.as_deref(), Some(&b"from-client"[..]));
++    }
++
++    #[test]
++    fn test_local_cache_not_served_after_source_cancelled() {
++        let (backend, mut state, rx) = backend_with_local_copy();
++        let ClipboardCommand::SetSelection { selection_id, .. } = rx.try_recv().unwrap() else {
++            panic!("expected SetSelection");
++        };
++        state.install_selection_for_test(selection_id);
 +
 +        // Another client takes the selection: our source is cancelled and
 +        // the compositor no longer offers text/plain.
-+        shared.lock().unwrap().source_cancellations += 1;
++        state.on_source_cancelled();
 +
 +        assert!(backend.read_selection("text/plain").unwrap().is_none());
 +    }
++
++    #[test]
++    fn test_local_cache_not_served_after_device_finished() {
++        let (backend, mut state, _rx) = backend_with_local_copy();
++
++        state.on_device_finished();
++
++        assert!(backend.read_selection("text/plain").unwrap().is_none());
++    }
++
++    #[test]
++    fn test_local_cache_not_served_after_installed_device_finished() {
++        let (backend, mut state, rx) = backend_with_local_copy();
++        let ClipboardCommand::SetSelection { selection_id, .. } = rx.try_recv().unwrap() else {
++            panic!("expected SetSelection");
++        };
++        state.install_selection_for_test(selection_id);
++
++        state.on_device_finished();
++
++        assert!(backend.read_selection("text/plain").unwrap().is_none());
++    }
++
++    #[test]
++    fn test_previous_source_cancel_keeps_new_local_cache() {
++        // The source of an earlier selection is cancelled after the backend
++        // requested a new one but before the Wayland thread installed it.
++        let (mut backend, mut state, rx) = backend_with_local_copy();
++        let ClipboardCommand::SetSelection { selection_id, .. } = rx.try_recv().unwrap() else {
++            panic!("expected SetSelection");
++        };
++        state.install_selection_for_test(selection_id);
++        backend
++            .set_clipboard(ClipboardData {
++                mime_types: vec!["text/plain".to_string()],
++                data: HashMap::from([("text/plain".to_string(), b"newer".to_vec())]),
++            })
++            .unwrap();
++        let ClipboardCommand::SetSelection { selection_id, .. } = rx.try_recv().unwrap() else {
++            panic!("expected SetSelection");
++        };
++
++        state.on_source_cancelled();
++        let data = backend.read_selection("text/plain").unwrap();
++        assert_eq!(data.as_deref(), Some(&b"newer"[..]));
++
++        state.install_selection_for_test(selection_id);
++        let data = backend.read_selection("text/plain").unwrap();
++        assert_eq!(data.as_deref(), Some(&b"newer"[..]));
++    }
  }
 diff --git a/src/desktop/portal/xdg_desktop/wayland/data_control.rs b/src/desktop/portal/xdg_desktop/wayland/data_control.rs
-index 7558224..eafd9e6 100644
+index 7558224..3e1ca9f 100644
 --- a/src/desktop/portal/xdg_desktop/wayland/data_control.rs
 +++ b/src/desktop/portal/xdg_desktop/wayland/data_control.rs
-@@ -153,6 +153,11 @@ pub struct SharedClipboardState {
+@@ -118,6 +118,9 @@ pub enum ClipboardCommand {
+         mime_types: Vec<String>,
+         /// Data for each MIME type (written to fd on `send` event).
+         data: HashMap<String, Vec<u8>>,
++        /// Id from [`SharedClipboardState::begin_local_selection`], recorded
++        /// as owned once the source holding this selection is installed.
++        selection_id: u64,
+     },
+     /// Update source data for a MIME type without re-creating the source.
+     ///
+@@ -153,6 +156,14 @@ pub struct SharedClipboardState {
      pub mime_types: Vec<String>,
      /// Serial number, incremented on each selection change.
      pub serial: u32,
-+    /// Incremented each time our own data source is cancelled, i.e. when
-+    /// another client takes the selection or it is cleared. Backends compare
-+    /// it against the value seen at `set_clipboard` to tell whether their
-+    /// local read-back cache still describes the current selection.
-+    pub source_cancellations: u64,
++    /// Last id handed out by [`Self::begin_local_selection`].
++    next_selection_id: u64,
++    /// Local selection requested by a backend whose source the Wayland
++    /// thread has not installed yet.
++    pending_selection: Option<u64>,
++    /// Local selection whose source the Wayland thread installed and that
++    /// still holds the compositor selection.
++    owned_selection: Option<u64>,
      /// Change notification callback.
      ///
      /// Called on the event loop thread when selection changes.
-@@ -375,6 +380,9 @@ impl DataControlState {
+@@ -160,6 +171,31 @@ pub struct SharedClipboardState {
+     pub on_change: Option<Arc<dyn Fn(Vec<String>) + Send + Sync>>,
+ }
+ 
++impl SharedClipboardState {
++    /// Start a local selection: returns its id, pending until the Wayland
++    /// thread installs its source.
++    pub fn begin_local_selection(&mut self) -> u64 {
++        self.next_selection_id += 1;
++        self.pending_selection = Some(self.next_selection_id);
++        self.next_selection_id
++    }
++
++    /// Whether the local selection `id` is still ours: requested and not yet
++    /// installed, or installed and not cancelled since. Backends serve their
++    /// read-back cache only while this holds.
++    pub fn is_local_selection(&self, id: u64) -> bool {
++        self.pending_selection == Some(id) || self.owned_selection == Some(id)
++    }
++
++    /// Forget a pending local selection whose command never reached the
++    /// Wayland thread.
++    pub fn abandon_local_selection(&mut self, id: u64) {
++        if self.pending_selection == Some(id) {
++            self.pending_selection = None;
++        }
++    }
++}
++
+ // === Data control state ===
+ 
+ /// Accumulated MIME types for a pending data offer.
+@@ -185,6 +221,8 @@ pub struct DataControlState {
+     current_offer: Option<DataControlOffer>,
+     /// The data source we created for SetSelection (if any).
+     current_source: Option<DataControlSource>,
++    /// Selection id of `current_source`.
++    current_selection_id: Option<u64>,
+     /// Data cached for our source's `send` events.
+     source_data: HashMap<String, Vec<u8>>,
+     /// Pending offer being built up (between data_offer and selection events).
+@@ -200,6 +238,7 @@ impl Default for DataControlState {
+             device: None,
+             current_offer: None,
+             current_source: None,
++            current_selection_id: None,
+             source_data: HashMap::new(),
+             pending_offer: None,
+             shared_state: Arc::new(Mutex::new(SharedClipboardState::default())),
+@@ -375,6 +414,47 @@ impl DataControlState {
              source.destroy();
          }
          self.source_data.clear();
++        self.release_selection();
++    }
++
++    /// Mark the selection of the current source as no longer ours.
++    ///
++    /// Only the selection installed by this thread is released, so a source
++    /// cancelled before a newer `SetSelection` is processed does not
++    /// invalidate the selection that is still pending.
++    fn release_selection(&mut self) {
++        if let Some(id) = self.current_selection_id.take()
++            && let Ok(mut shared) = self.shared_state.lock()
++            && shared.owned_selection == Some(id)
++        {
++            shared.owned_selection = None;
++        }
++    }
++
++    /// Record that the source for selection `id` holds the selection now.
++    fn own_selection(&mut self, id: u64) {
++        self.current_selection_id = Some(id);
 +        if let Ok(mut shared) = self.shared_state.lock() {
-+            shared.source_cancellations += 1;
++            shared.owned_selection = Some(id);
++            if shared.pending_selection == Some(id) {
++                shared.pending_selection = None;
++            }
++        }
++    }
++
++    /// Do the selection bookkeeping of a successful [`Self::set_selection`]
++    /// without a compositor.
++    #[cfg(test)]
++    pub(crate) fn install_selection_for_test(&mut self, id: u64) {
++        self.release_selection();
++        self.own_selection(id);
++    }
++
++    /// Record that the source for selection `id` could not be installed.
++    fn fail_selection(&self, id: u64) {
++        if let Ok(mut shared) = self.shared_state.lock() {
++            shared.abandon_local_selection(id);
 +        }
      }
  
      /// Handle the `finished` event on the device.
-@@ -550,6 +558,7 @@ mod tests {
- 
-         assert!(state.current_source.is_none());
-         assert!(state.source_data.is_empty());
-+        assert_eq!(state.shared_state.lock().unwrap().source_cancellations, 1);
+@@ -394,6 +474,12 @@ impl DataControlState {
+             source.destroy();
+         }
+         self.source_data.clear();
++        // Without a device no selection of ours can be set or kept, so a
++        // pending one is dropped as well.
++        self.release_selection();
++        if let Ok(mut shared) = self.shared_state.lock() {
++            shared.pending_selection = None;
++        }
      }
  
+     /// Process a SetSelection command.
+@@ -404,12 +490,14 @@ impl DataControlState {
+         &mut self,
+         mime_types: &[String],
+         data: HashMap<String, Vec<u8>>,
++        selection_id: u64,
+         qh: &QueueHandle<WaylandState>,
+     ) {
+         // Destroy the existing source before replacing it
+         if let Some(source) = self.current_source.take() {
+             source.destroy();
+         }
++        self.release_selection();
+ 
+         let new_source = match &self.manager {
+             Some(DataControlManager::Ext(mgr)) => {
+@@ -420,6 +508,7 @@ impl DataControlState {
+             }
+             None => {
+                 tracing::error!("Cannot set selection: manager not bound");
++                self.fail_selection(selection_id);
+                 return;
+             }
+         };
+@@ -442,6 +531,7 @@ impl DataControlState {
+                     "Cannot set selection: device/source protocol mismatch or no device"
+                 );
+                 new_source.destroy();
++                self.fail_selection(selection_id);
+                 return;
+             }
+         }
+@@ -453,6 +543,7 @@ impl DataControlState {
+ 
+         self.source_data = data;
+         self.current_source = Some(new_source);
++        self.own_selection(selection_id);
+     }
+ 
+     /// Process a ReceiveFromOffer command.
+@@ -552,6 +643,74 @@ mod tests {
+         assert!(state.source_data.is_empty());
+     }
+ 
++    #[test]
++    fn test_source_cancelled_releases_owned_selection() {
++        let mut state = DataControlState::default();
++        let id = state.shared_state.lock().unwrap().begin_local_selection();
++        state.own_selection(id);
++        assert!(state.shared_state.lock().unwrap().is_local_selection(id));
++
++        state.on_source_cancelled();
++
++        assert!(!state.shared_state.lock().unwrap().is_local_selection(id));
++    }
++
++    #[test]
++    fn test_old_source_cancelled_keeps_pending_selection() {
++        // A backend requests a new selection while the source of the
++        // previous one is still installed; that source is cancelled before
++        // the Wayland thread processes the new SetSelection.
++        let mut state = DataControlState::default();
++        let old = state.shared_state.lock().unwrap().begin_local_selection();
++        state.own_selection(old);
++        let new = state.shared_state.lock().unwrap().begin_local_selection();
++
++        state.on_source_cancelled();
++
++        let shared = state.shared_state.lock().unwrap();
++        assert!(!shared.is_local_selection(old));
++        assert!(shared.is_local_selection(new));
++    }
++
++    #[test]
++    fn test_installing_new_selection_releases_previous() {
++        let mut state = DataControlState::default();
++        let old = state.shared_state.lock().unwrap().begin_local_selection();
++        state.own_selection(old);
++        let new = state.shared_state.lock().unwrap().begin_local_selection();
++
++        state.install_selection_for_test(new);
++
++        let shared = state.shared_state.lock().unwrap();
++        assert!(!shared.is_local_selection(old));
++        assert!(shared.is_local_selection(new));
++        assert_eq!(shared.pending_selection, None);
++    }
++
++    #[test]
++    fn test_failed_selection_is_not_local() {
++        let state = DataControlState::default();
++        let id = state.shared_state.lock().unwrap().begin_local_selection();
++
++        state.fail_selection(id);
++
++        assert!(!state.shared_state.lock().unwrap().is_local_selection(id));
++    }
++
++    #[test]
++    fn test_device_finished_drops_pending_and_owned_selection() {
++        let mut state = DataControlState::default();
++        let owned = state.shared_state.lock().unwrap().begin_local_selection();
++        state.own_selection(owned);
++        let pending = state.shared_state.lock().unwrap().begin_local_selection();
++
++        state.on_device_finished();
++
++        let shared = state.shared_state.lock().unwrap();
++        assert!(!shared.is_local_selection(owned));
++        assert!(!shared.is_local_selection(pending));
++    }
++
      #[test]
--- 
-2.43.0
-
+     fn test_on_device_finished() {
+         let mut state = DataControlState::default();
+diff --git a/src/desktop/portal/xdg_desktop/wayland/mod.rs b/src/desktop/portal/xdg_desktop/wayland/mod.rs
+index 0a18b0d..615b3d6 100644
+--- a/src/desktop/portal/xdg_desktop/wayland/mod.rs
++++ b/src/desktop/portal/xdg_desktop/wayland/mod.rs
+@@ -834,10 +834,17 @@ impl WaylandConnection {
+     fn process_clipboard_commands(&mut self, clipboard_rx: &mpsc::Receiver<ClipboardCommand>) {
+         while let Ok(cmd) = clipboard_rx.try_recv() {
+             match cmd {
+-                ClipboardCommand::SetSelection { mime_types, data } => {
+-                    self.state
+-                        .data_control
+-                        .set_selection(&mime_types, data, &self.queue_handle);
++                ClipboardCommand::SetSelection {
++                    mime_types,
++                    data,
++                    selection_id,
++                } => {
++                    self.state.data_control.set_selection(
++                        &mime_types,
++                        data,
++                        selection_id,
++                        &self.queue_handle,
++                    );
+                 }
+                 ClipboardCommand::UpdateSourceData { mime_type, data } => {
+                     self.state.data_control.update_source_data(mime_type, data);

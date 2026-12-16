@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build wrdp_VERSION_amd64.deb: the wrdp RDP server set up to run ntw
 # (contrib/wrdp/wrdp-compositor). The source is pinned to the commit the
-# Arch PKGBUILD uses, with the same patches. wrdp needs Rust 1.94 or
+# Arch PKGBUILD uses, with the same patch. wrdp needs Rust 1.94 or
 # later, newer than Ubuntu 26.04's rustc, so this builds with rustup's
 # stable toolchain.
 set -eu
@@ -32,8 +32,9 @@ target=${CARGO_TARGET_DIR:-target}
 export WRDP_BUILD_REVISION=$(printf %.7s "$commit")
 # Not vaapi: cros-libva 0.0.13 does not build against current libva.
 cargo build --locked --release --no-default-features --features "$features"
-# The tests that clean up sessions would remove the running desktop's
-# $XDG_RUNTIME_DIR/wayland-0; give them a directory of their own.
+# Before rcarmo/wrdp#6, the tests that clean up sessions removed the running
+# desktop's $XDG_RUNTIME_DIR/wayland-0; still give them a directory of
+# their own, as a guard.
 mkdir -m 700 "$work/runtime"
 XDG_RUNTIME_DIR=$work/runtime WAYLAND_DISPLAY= cargo test --locked --release --lib \
 	--no-default-features --features "$features" \

@@ -1,13 +1,13 @@
 # Maintainer: Shougo <Shougo.Matsu at gmail dot com>
 #
-# wrdp has no release tags yet: pinned to a commit. The patches are
-# rcarmo/wrdp pull requests #2 and #3 and the keyboard_options change;
-# drop each once it is merged.
+# wrdp has no release tags yet: pinned to a commit. The patch is
+# rcarmo/wrdp pull request #2 (commits 2004488 and 88e9307); drop it once
+# it is merged.
 
 pkgname=wrdp
-_commit=93cf7c40f4b2d4c4e99dd500061cd8c54a56431d
-pkgver=0.1.1.r0.93cf7c4
-pkgrel=3
+_commit=7254014766e78db3b3924559609289a93f6e771b
+pkgver=0.1.1.r10.7254014
+pkgrel=1
 pkgdesc='Multi-user RDP server that starts a headless Wayland session per user (set up for ntw)'
 arch=('x86_64')
 url='https://github.com/rcarmo/wrdp'
@@ -39,17 +39,13 @@ install=wrdp.install
 source=(
   "git+$url.git#commit=$_commit"
   '0001-clipboard-stale-cache.patch'
-  '0002-capture-auto-direct-frames.patch'
-  '0003-keyboard-options.patch'
   'wrdp-compositor'
   'wrdp-openh264'
   'wrdp.pam'
   'wrdp.service'
 )
 sha256sums=('SKIP'
-            'c040eed3aae2c3dad53bdb6a628af9977903a8055799be5eabbd09329a98d500'
-            '05d8dd399b923f4b9188ddd1c3d314f9478a76f7f45bf2c8df6dc90876d6bfc2'
-            '570df715fe62419b158788fcda1e510c188be7804535ff906ad04bccf80de96a'
+            '9a3a9fb6aad738ede358fd2b762d37dfcf19cb42e9f7f8a6221d54eb7daf1a29'
             '4c67ecf58d3e745ebc432268c6f8838467504f75da2e0c42ff2433137c868055'
             '3c928a9fc6d7d37385caaf7cdab2771454751829e0291d9d6409b9b28b987f3d'
             '6e63e1cd8b9fd53bb1165ee8cd7e21c2f0364850eb0001ee49bd072246b51dce'
@@ -58,8 +54,6 @@ sha256sums=('SKIP'
 prepare() {
   cd "$pkgname"
   git apply "$srcdir/0001-clipboard-stale-cache.patch"
-  git apply "$srcdir/0002-capture-auto-direct-frames.patch"
-  git apply "$srcdir/0003-keyboard-options.patch"
   export RUSTUP_TOOLCHAIN=stable
   cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
 }
@@ -91,15 +85,15 @@ build() {
 check() {
   cd "$pkgname"
   export RUSTUP_TOOLCHAIN=stable
-  # Some sesman tests clean up $XDG_RUNTIME_DIR/wayland-0 and its lock,
-  # which in a desktop session are the running compositor's socket.
-  # Give them a runtime directory of their own.
+  # Before rcarmo/wrdp#6, sesman tests removed $XDG_RUNTIME_DIR/wayland-0
+  # and its lock, the running compositor's socket in a desktop session.
+  # Still give the tests a runtime directory of their own, as a guard.
   export XDG_RUNTIME_DIR="$srcdir/runtime"
   install -dm700 "$XDG_RUNTIME_DIR"
   unset WAYLAND_DISPLAY
   # sesman::tests::ensure_restarts_dead_compositor_state needs process
   # groups that a build chroot may not give; it fails there without the
-  # patches too.
+  # patch too.
   cargo test --frozen --release --lib --no-default-features \
     --features pam-auth,h264,wayland,portal-generic \
     -- --skip sesman::tests::ensure_restarts_dead_compositor_state

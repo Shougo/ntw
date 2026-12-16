@@ -64,10 +64,8 @@ client disconnects, and the next login returns to it. Keyboard, mouse,
 the clipboard and resizing to the client's window work through the
 Wayland protocols ntw already has.
 
-wrdp has no release yet, and wrdp 93cf7c4 needs two fixes to work with
-ntw: rcarmo/wrdp#2 (copying from ntw to the client) and rcarmo/wrdp#3
-(with `capture.protocol=auto`, it otherwise asks for a PipeWire video
-stream). Then:
+wrdp has no release yet, and wrdp 7254014 needs one fix to work with
+ntw: rcarmo/wrdp#2 (copying from ntw to the client). Then:
 
 ```sh
 # wrdp starts /usr/lib/wrdp/wrdp-compositor; make that ntw
@@ -92,8 +90,7 @@ fi
 Keys typed in the RDP client come through wrdp's virtual keyboard, whose
 keymap wrdp builds itself, so `c keyboard ... options` in init does not
 reach them. Set XKB options such as `ctrl:nocaps` in `/etc/wrdp/wrdp.ini`
-instead (`keyboard_options` under `[input]`; needs the third patch in
-`contrib/arch/wrdp`).
+instead (`keyboard_options` under `[input]`).
 
 The RDP session and a local session of the same user are separate ntw
 instances, each with its own windows. The RDP session also has a D-Bus
