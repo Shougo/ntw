@@ -29,9 +29,12 @@ The tabs and the bar are on one output, the primary one: a laptop's
 built-in screen (eDP, LVDS or DSI) when it is on, even with a monitor
 plugged in. Other outputs are placed to its right and stay black, except
 for a window that asks to go fullscreen on them, such as
-`wl-mirror --fullscreen-output HDMI-A-1`. `ntwctl output HDMI-A-1 primary`
-moves the tabs to that monitor. ntw supports wlr-output-management, so
-kanshi, wdisplays and wlr-randr can set positions, modes and rotation.
+`wl-mirror --fullscreen-output HDMI-A-1`. Black is what ntw shows wherever
+nothing is drawn; for another color or a picture, start a wallpaper program
+such as swaybg from the init file (`swaybg -c '#202020' &`, or `-i FILE`).
+`ntwctl output HDMI-A-1 primary` moves the tabs to that monitor. ntw
+supports wlr-output-management, so kanshi, wdisplays and wlr-randr can set
+positions, modes and rotation.
 
 ## Install
 
