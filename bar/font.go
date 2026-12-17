@@ -54,13 +54,24 @@ type Match struct {
 	Requested string
 	File      string
 	Family    string
+	// Err says why the file could not be used; the face is then left
+	// out of the font. Go's font parser cannot read some fonts, such as
+	// WenQuanYi Zen Hei.
+	Err error
 }
+
+// Problem reports whether the bars may lack characters because of m: the
+// font was substituted or could not be read.
+func (m Match) Problem() bool { return m.Err != nil || m.Substituted() }
 
 // Substituted reports whether fontconfig picked another family than the
 // one asked for. A generic family such as "monospace" always stands for
 // another, so it is never substituted.
 func (m Match) Substituted() bool {
-	if genericFamilies[strings.ToLower(m.Requested)] {
+	// "monospace:lang=ja" is a fontconfig pattern: the family is the part
+	// before the colon.
+	fam, _, _ := strings.Cut(m.Requested, ":")
+	if genericFamilies[strings.ToLower(strings.TrimSpace(fam))] {
 		return false
 	}
 	return !strings.EqualFold(m.Requested, m.Family)
@@ -76,6 +87,8 @@ var genericFamilies = map[string]bool{
 
 func (m Match) String() string {
 	switch {
+	case m.Err != nil:
+		return fmt.Sprintf("%s: %s (%s) cannot be read, left out: %v", m.Requested, m.Family, m.File, m.Err)
 	case m.Substituted():
 		return fmt.Sprintf("%s: not installed; using %s (%s)", m.Requested, m.Family, m.File)
 	case !strings.EqualFold(m.Requested, m.Family):
@@ -90,29 +103,42 @@ type face struct {
 }
 
 // LoadFont resolves each family name with fc-match and loads the faces at
-// sizePt points and dpi.
+// sizePt points and dpi. A name may be a fontconfig pattern such as
+// "monospace:lang=ja". A file that an earlier name already resolved to is
+// loaded once.
 //
 // fc-match is used instead of linking fontconfig through cgo: it is the
 // only fontconfig feature the bar needs, and it keeps this package free of
 // cgo.
 func LoadFont(families []string, sizePt, dpi float64) (*Font, error) {
-	var datas [][]byte
-	var indexes []int
+	var sfnts []*sfnt.Font
 	var matches []Match
+	type fileIndex struct {
+		file  string
+		index int
+	}
+	seen := map[fileIndex]bool{}
 	for _, fam := range families {
 		m, index, err := fcMatch(fam)
 		if err != nil {
 			return nil, err
 		}
-		data, err := os.ReadFile(m.File)
-		if err != nil {
-			return nil, err
+		if !seen[fileIndex{m.File, index}] {
+			seen[fileIndex{m.File, index}] = true
+			var data []byte
+			if data, m.Err = os.ReadFile(m.File); m.Err == nil {
+				var sf *sfnt.Font
+				if sf, m.Err = parse(data, index); m.Err == nil {
+					sfnts = append(sfnts, sf)
+				}
+			}
 		}
-		datas = append(datas, data)
-		indexes = append(indexes, index)
 		matches = append(matches, m)
 	}
-	f, err := NewFont(datas, indexes, sizePt, dpi)
+	if len(sfnts) == 0 {
+		return nil, fmt.Errorf("bar: no usable font in %q", families)
+	}
+	f, err := newFont(sfnts, sizePt, dpi)
 	if err != nil {
 		return nil, err
 	}

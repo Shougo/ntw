@@ -38,9 +38,10 @@ positions, modes and rotation.
 
 ## Bar font
 
-The bars use Droid Sans Mono, then Noto Sans Mono CJK JP for Japanese
-and DejaVu Sans for symbols, at 12 points. Each character is drawn with
-the first of them that has it. Another list can be set from the init
+The bars use the system's monospace font, then the monospace font
+fontconfig picks for Japanese (`monospace:lang=ja`) and DejaVu Sans for
+symbols, at 12 points. Each character is drawn with the first of them
+that has it. Another list can be set from the init
 file, as in sway's `font`:
 
 ```sh
@@ -49,7 +50,9 @@ c bar font 'Hack, Noto Sans CJK JP, Symbols Nerd Font 11'
 
 A family that is not installed is replaced by whatever fontconfig picks,
 which may be a font without the characters you need. `ntwctl bar font`
-prints the file used for each family and says which ones are missing.
+prints the file used for each family and says which ones are missing or
+cannot be read (some fonts, such as WenQuanYi Zen Hei, cannot; they are
+left out).
 
 ## Install
 

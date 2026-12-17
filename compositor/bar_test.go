@@ -148,3 +148,22 @@ func TestBarFontCommand(t *testing.T) {
 		t.Errorf("report = %q", r)
 	}
 }
+
+// A family whose file Go cannot parse is left out instead of disabling
+// the bars.
+func TestBarFontUnreadableFallback(t *testing.T) {
+	const wqy = "WenQuanYi Zen Hei Mono"
+	f, err := bar.LoadFont([]string{"DejaVu Sans", wqy}, 12, barDPI)
+	if err != nil {
+		t.Skip("no font:", err)
+	}
+	if len(f.Matches) != 2 || f.Matches[1].Family != wqy {
+		t.Skip(wqy, "not installed")
+	}
+	if f.Matches[1].Err == nil || !f.Matches[1].Problem() {
+		t.Errorf("%v: no error", f.Matches[1])
+	}
+	if _, err := bar.LoadFont([]string{wqy}, 12, barDPI); err == nil {
+		t.Errorf("only an unreadable font: no error")
+	}
+}

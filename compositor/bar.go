@@ -18,11 +18,13 @@ import (
 	"github.com/Shougo/ntw/bar"
 )
 
-// Default bar font, from the sway config ("font pango:Droid Sans Mono
-// 12"), with fallbacks for Japanese titles and the symbols i3status-rs
-// prints. "bar font" changes it.
+// Default bar font: the system's monospace font, a monospace font that
+// fontconfig picks for Japanese titles, and DejaVu Sans for the symbols
+// i3status-rs prints. Generic names work wherever fontconfig is set up;
+// without a Japanese font the second resolves to the first. "bar font"
+// changes it.
 var (
-	barFonts  = []string{"Droid Sans Mono", "Noto Sans Mono CJK JP", "DejaVu Sans"}
+	barFonts  = []string{"monospace", "monospace:lang=ja", "DejaVu Sans"}
 	barSizePt = 12.0
 	barDPI    = 96.0
 )
@@ -102,14 +104,14 @@ func newBars(s *Server) *bars {
 
 // useFont makes f, loaded at barDPI, the bars' font. The next
 // syncBarScale makes it again for the output's scale. A family that is
-// not installed is logged: the font fontconfig picks instead may lack the
+// not installed or cannot be read is logged: the font fontconfig picks instead may lack the
 // characters the bars need.
 func (b *bars) useFont(f *bar.Font) {
 	b.font = f
 	b.scale = 1
 	b.height = bar.Height(f)
 	for _, m := range f.Matches {
-		if m.Substituted() {
+		if m.Problem() {
 			log.Printf("ntw: bar font %v", m)
 		}
 	}
@@ -503,7 +505,7 @@ func cmdBar(s *Server, args []string) (string, error) {
 		// Quiet when every font was found, so that the init file does
 		// not log on every start; otherwise say what was used instead.
 		for _, m := range s.bar.font.Matches {
-			if m.Substituted() {
+			if m.Problem() {
 				return s.bar.barFontReport(), nil
 			}
 		}

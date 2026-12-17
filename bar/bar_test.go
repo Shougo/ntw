@@ -211,6 +211,8 @@ func TestMatchSubstituted(t *testing.T) {
 		{"Droid Sans Mono", "DejaVu Sans", true},
 		{"monospace", "DejaVu Sans Mono", false},
 		{"Sans-Serif", "DejaVu Sans", false},
+		{"monospace:lang=ja", "IPAGothic", false},
+		{"Droid Sans Mono:lang=ja", "DejaVu Sans", true},
 	} {
 		if got := (Match{Requested: c.req, Family: c.fam}).Substituted(); got != c.want {
 			t.Errorf("%q -> %q: %v", c.req, c.fam, got)
