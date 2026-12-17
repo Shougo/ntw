@@ -36,6 +36,21 @@ such as swaybg from the init file (`swaybg -c '#202020' &`, or `-i FILE`).
 supports wlr-output-management, so kanshi, wdisplays and wlr-randr can set
 positions, modes and rotation.
 
+## Bar font
+
+The bars use Droid Sans Mono, then Noto Sans Mono CJK JP for Japanese
+and DejaVu Sans for symbols, at 12 points. Each character is drawn with
+the first of them that has it. Another list can be set from the init
+file, as in sway's `font`:
+
+```sh
+c bar font 'Hack, Noto Sans CJK JP, Symbols Nerd Font 11'
+```
+
+A family that is not installed is replaced by whatever fontconfig picks,
+which may be a font without the characters you need. `ntwctl bar font`
+prints the file used for each family and says which ones are missing.
+
 ## Install
 
 ```sh

@@ -1,6 +1,8 @@
 package compositor
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Shougo/ntw/bar"
@@ -88,4 +90,61 @@ func TestBarsSetScale(t *testing.T) {
 	}
 	// No font: nothing to scale.
 	(&bars{}).setScale(2)
+}
+
+func TestParseBarFont(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		fams []string
+		size float64
+	}{
+		{[]string{"Droid", "Sans", "Mono,", "Noto", "Sans", "Mono", "CJK", "JP", "13"},
+			[]string{"Droid Sans Mono", "Noto Sans Mono CJK JP"}, 13},
+		// One quoted argument, as from the shell.
+		{[]string{"Droid Sans Mono, DejaVu Sans 11.5"}, []string{"Droid Sans Mono", "DejaVu Sans"}, 11.5},
+		// The line from a sway config.
+		{[]string{"pango:Droid", "Sans", "Mono", "12"}, []string{"Droid Sans Mono"}, 12},
+		{[]string{"pango:", "monospace"}, []string{"monospace"}, 0},
+		{[]string{"14"}, nil, 14},
+		{[]string{"monospace"}, []string{"monospace"}, 0},
+		{[]string{",monospace,,"}, []string{"monospace"}, 0},
+	} {
+		fams, size, err := parseBarFont(c.args)
+		if err != nil || !slices.Equal(fams, c.fams) || size != c.size {
+			t.Errorf("%q: %q %g %v; want %q %g", c.args, fams, size, err, c.fams, c.size)
+		}
+	}
+	for _, args := range [][]string{{}, {""}, {"pango:"}, {","}, {"mono", "2"}, {"mono", "1e9"}, {"NaN"}} {
+		if fams, size, err := parseBarFont(args); err == nil {
+			t.Errorf("%q: %q %g, want an error", args, fams, size)
+		}
+	}
+}
+
+func TestBarFontCommand(t *testing.T) {
+	if _, err := bar.LoadFont([]string{"DejaVu Sans"}, 12, barDPI); err != nil {
+		t.Skip("no font:", err)
+	}
+	b := &bars{}
+	if got := b.barFontReport(); got != "no bar font loaded" {
+		t.Errorf("report without font = %q", got)
+	}
+	// The first font enables bars that had none.
+	if err := b.setFont([]string{"DejaVu Sans"}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if b.font == nil || b.font.SizePt() != barSizePt || b.height == 0 {
+		t.Fatalf("font %v height %d", b.font, b.height)
+	}
+	h := b.height
+	// Size only keeps the families.
+	if err := b.setFont(nil, 24); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(b.families(), []string{"DejaVu Sans"}) || b.font.SizePt() != 24 || b.height <= h {
+		t.Errorf("families %q size %g height %d (was %d)", b.families(), b.font.SizePt(), b.height, h)
+	}
+	if r := b.barFontReport(); !strings.HasPrefix(r, "size 24\nDejaVu Sans: ") {
+		t.Errorf("report = %q", r)
+	}
 }

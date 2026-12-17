@@ -28,6 +28,11 @@ c set mod super
 # it, and "bar status-command" alone stops it.
 c bar status-command i3status-rs
 
+# Bar font: families tried in order for each character, then the size in
+# points, as in sway's "font". "ntwctl bar font" alone shows the files
+# fontconfig picked and any family that is not installed.
+#c bar font 'Droid Sans Mono, Noto Sans Mono CJK JP, DejaVu Sans 12'
+
 c bind mod+Return       spawn ghostty
 c bind mod+q            close
 c bind mod+j            tab next

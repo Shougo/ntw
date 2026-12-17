@@ -185,3 +185,35 @@ func TestAtDPI(t *testing.T) {
 		t.Errorf("px(10) at 96 DPI = %d, want 10", f.px(10))
 	}
 }
+
+func TestParseFcMatch(t *testing.T) {
+	m, index, err := parseFcMatch("Droid Sans Mono", "/usr/share/fonts/a:b/Inter.otf\n2\nInter")
+	if err != nil || index != 2 || m.File != "/usr/share/fonts/a:b/Inter.otf" || m.Family != "Inter" {
+		t.Fatalf("got %+v %d %v", m, index, err)
+	}
+	if !m.Substituted() {
+		t.Errorf("Droid Sans Mono -> Inter not substituted")
+	}
+	for _, out := range []string{"", "/f.ttf\nx\nF", "/f.ttf\n0"} {
+		if _, _, err := parseFcMatch("F", out); err == nil {
+			t.Errorf("%q parsed", out)
+		}
+	}
+}
+
+func TestMatchSubstituted(t *testing.T) {
+	for _, c := range []struct {
+		req, fam string
+		want     bool
+	}{
+		{"DejaVu Sans", "DejaVu Sans", false},
+		{"dejavu sans", "DejaVu Sans", false},
+		{"Droid Sans Mono", "DejaVu Sans", true},
+		{"monospace", "DejaVu Sans Mono", false},
+		{"Sans-Serif", "DejaVu Sans", false},
+	} {
+		if got := (Match{Requested: c.req, Family: c.fam}).Substituted(); got != c.want {
+			t.Errorf("%q -> %q: %v", c.req, c.fam, got)
+		}
+	}
+}

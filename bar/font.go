@@ -25,6 +25,9 @@ type Font struct {
 	// without finding and parsing the font files again.
 	sfnts  []*sfnt.Font
 	sizePt float64
+	// Matches are what fc-match picked for each family LoadFont was
+	// given; empty for NewFont.
+	Matches []Match
 	// scale is the font's DPI over 96. Paddings and borders, given in
 	// pixels at 96 DPI, are multiplied by it (px), so a bar drawn for a
 	// scaled output keeps its proportions.
@@ -44,6 +47,43 @@ func (f *Font) px(n int) int {
 	return v
 }
 
+// Match is the font file fontconfig picked for a family name. Family is
+// the family of that file: when it differs from Requested, the requested
+// font is not installed and fontconfig substituted another.
+type Match struct {
+	Requested string
+	File      string
+	Family    string
+}
+
+// Substituted reports whether fontconfig picked another family than the
+// one asked for. A generic family such as "monospace" always stands for
+// another, so it is never substituted.
+func (m Match) Substituted() bool {
+	if genericFamilies[strings.ToLower(m.Requested)] {
+		return false
+	}
+	return !strings.EqualFold(m.Requested, m.Family)
+}
+
+// genericFamilies are fontconfig's aliases and the CSS generic families
+// it knows.
+var genericFamilies = map[string]bool{
+	"monospace": true, "mono": true, "sans-serif": true, "sans": true,
+	"serif": true, "system-ui": true, "emoji": true, "math": true,
+	"cursive": true, "fantasy": true,
+}
+
+func (m Match) String() string {
+	switch {
+	case m.Substituted():
+		return fmt.Sprintf("%s: not installed; using %s (%s)", m.Requested, m.Family, m.File)
+	case !strings.EqualFold(m.Requested, m.Family):
+		return fmt.Sprintf("%s: %s (%s)", m.Requested, m.Family, m.File)
+	}
+	return fmt.Sprintf("%s: %s", m.Requested, m.File)
+}
+
 type face struct {
 	sfnt *sfnt.Font
 	font.Face
@@ -58,19 +98,26 @@ type face struct {
 func LoadFont(families []string, sizePt, dpi float64) (*Font, error) {
 	var datas [][]byte
 	var indexes []int
+	var matches []Match
 	for _, fam := range families {
-		path, index, err := fcMatch(fam)
+		m, index, err := fcMatch(fam)
 		if err != nil {
 			return nil, err
 		}
-		data, err := os.ReadFile(path)
+		data, err := os.ReadFile(m.File)
 		if err != nil {
 			return nil, err
 		}
 		datas = append(datas, data)
 		indexes = append(indexes, index)
+		matches = append(matches, m)
 	}
-	return NewFont(datas, indexes, sizePt, dpi)
+	f, err := NewFont(datas, indexes, sizePt, dpi)
+	if err != nil {
+		return nil, err
+	}
+	f.Matches = matches
+	return f, nil
 }
 
 // NewFont loads faces from font file contents. indexes selects the font in
@@ -93,8 +140,16 @@ func NewFont(datas [][]byte, indexes []int, sizePt, dpi float64) (*Font, error) 
 // AtDPI returns the same fonts at another DPI. It reuses the parsed fonts:
 // no fc-match and no file reads, so following an output's scale is cheap.
 func (f *Font) AtDPI(dpi float64) (*Font, error) {
-	return newFont(f.sfnts, f.sizePt, dpi)
+	g, err := newFont(f.sfnts, f.sizePt, dpi)
+	if err != nil {
+		return nil, err
+	}
+	g.Matches = f.Matches
+	return g, nil
 }
+
+// SizePt is the size the font was loaded at, in points.
+func (f *Font) SizePt() float64 { return f.sizePt }
 
 func newFont(sfnts []*sfnt.Font, sizePt, dpi float64) (*Font, error) {
 	f := &Font{sfnts: sfnts, sizePt: sizePt, scale: dpi / 96}
@@ -119,23 +174,28 @@ func parse(data []byte, index int) (*sfnt.Font, error) {
 	return opentype.Parse(data)
 }
 
-// fcMatch returns the file and the index in it of the font fontconfig picks
-// for family.
-func fcMatch(family string) (string, int, error) {
-	out, err := exec.Command("fc-match", "-f", "%{file}:%{index}", family).Output()
+// fcMatch returns the file fontconfig picks for family, with the family
+// of that file, and the index of the font in the file.
+func fcMatch(family string) (Match, int, error) {
+	out, err := exec.Command("fc-match", "-f", "%{file}\\n%{index}\\n%{family[0]}", family).Output()
 	if err != nil {
-		return "", 0, fmt.Errorf("bar: fc-match %q: %w", family, err)
+		return Match{}, 0, fmt.Errorf("bar: fc-match %q: %w", family, err)
 	}
-	s := strings.TrimSpace(string(out))
-	i := strings.LastIndexByte(s, ':')
-	if i < 0 {
-		return "", 0, fmt.Errorf("bar: fc-match %q: unexpected output %q", family, s)
+	return parseFcMatch(family, string(out))
+}
+
+// parseFcMatch parses fc-match's output for the format fcMatch gives it:
+// file, index and family, one per line.
+func parseFcMatch(family, out string) (Match, int, error) {
+	f := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	if len(f) != 3 || f[0] == "" {
+		return Match{}, 0, fmt.Errorf("bar: fc-match %q: unexpected output %q", family, out)
 	}
-	index, err := strconv.Atoi(s[i+1:])
+	index, err := strconv.Atoi(f[1])
 	if err != nil {
-		return "", 0, fmt.Errorf("bar: fc-match %q: unexpected output %q", family, s)
+		return Match{}, 0, fmt.Errorf("bar: fc-match %q: unexpected output %q", family, out)
 	}
-	return s[:i], index, nil
+	return Match{Requested: family, File: f[0], Family: f[2]}, index, nil
 }
 
 // faceFor returns the first face that has a glyph for r, or the first face

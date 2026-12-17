@@ -33,7 +33,7 @@ func init() {
 		"keyboard":            {"keyboard xkb [layout L] [variant V] [options O] [model M] [rules R] | keyboard repeat RATE DELAY", cmdKeyboard},
 		"touchpad":            {"touchpad [accel -1..1] [tap on|off] [dwt on|off] [natural-scroll on|off]", cmdTouchpad},
 		"output":              {"output [NAME|* power on|off|toggle | NAME|* scale FACTOR | NAME primary | NAME|* enable|disable]", cmdOutput},
-		"bar":                 {"bar status-command [SHELL-COMMAND] | bar mode dock|hide|invisible|toggle", cmdBar},
+		"bar":                 {"bar status-command [SHELL-COMMAND] | bar mode dock|hide|invisible|toggle | bar font [FAMILY[, FAMILY...]] [SIZE]", cmdBar},
 		"rule":                {"rule [app_id=REGEXP] [title=REGEXP] floating|tab|fullscreen|workspace N", cmdRule},
 		"rules":               {"rules", cmdRules},
 		"spawn":               {"spawn SHELL-COMMAND", cmdSpawn},
