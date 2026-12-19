@@ -137,3 +137,9 @@ VA-API when the machine has a VA-API driver (intel-media-driver for
 recent Intel GPUs; `vainfo` from libva-utils lists what it can encode),
 and falls back to openh264 otherwise. Building wrdp with VA-API against
 libva 2.23 or later needs the patch in `contrib/arch/wrdp`.
+
+With H.264, set `mode=interactive` under `[performance.latency]` in
+`/etc/wrdp/wrdp.ini` (the default in the packages in `contrib`). In the
+default "balanced" mode wrdp holds back a small change such as a typed
+character and then resends the whole screen as a key frame, so typing
+lags (rcarmo/wrdp#13).
