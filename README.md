@@ -129,3 +129,11 @@ colour depth in Remmina), or turn on H.264 with
 `sudo contrib/wrdp/wrdp-openh264 enable` (installed as `wrdp-openh264` by
 the packages in `contrib`). It downloads Cisco's openh264 build, the only
 one wrdp accepts, and needs curl and bzip2.
+
+H.264 encoded on the CPU takes most of a core at 1920x1080. With
+`enabled=true` under `[hardware_encoding]` in `/etc/wrdp/wrdp.ini` (the
+default in the packages in `contrib`), wrdp encodes on the GPU through
+VA-API when the machine has a VA-API driver (intel-media-driver for
+recent Intel GPUs; `vainfo` from libva-utils lists what it can encode),
+and falls back to openh264 otherwise. Building wrdp with VA-API against
+libva 2.23 or later needs the patch in `contrib/arch/wrdp`.

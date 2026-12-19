@@ -11,13 +11,12 @@ out=$(pwd)/out
 commit=$(sed -n "s/^_commit=//p" "$arch_dir/PKGBUILD")
 pkgver=$(sed -n "s/^pkgver=//p" "$arch_dir/PKGBUILD")
 version="$pkgver-1~ntw26.04.1"
-features=pam-auth,h264,wayland,portal-generic
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 sudo apt-get install -y --no-install-recommends rustup git gcc clang libclang-dev \
 	pkgconf dpkg-dev libpam0g-dev libpipewire-0.3-dev libspa-0.2-dev \
-	libxkbcommon-dev libgbm-dev
+	libxkbcommon-dev libgbm-dev libva-dev
 rustup toolchain install stable --profile minimal
 export RUSTUP_TOOLCHAIN=stable
 mkdir -p "$out"
@@ -31,14 +30,12 @@ for patch in "$arch_dir"/*.patch; do
 done
 target=${CARGO_TARGET_DIR:-target}
 export WRDP_BUILD_REVISION=$(printf %.7s "$commit")
-# Not vaapi: cros-libva 0.0.13 does not build against current libva.
-cargo build --locked --release --no-default-features --features "$features"
+cargo build --locked --release
 # Before rcarmo/wrdp#6, the tests that clean up sessions removed the running
 # desktop's $XDG_RUNTIME_DIR/wayland-0; still give them a directory of
 # their own, as a guard.
 mkdir -m 700 "$work/runtime"
 XDG_RUNTIME_DIR=$work/runtime WAYLAND_DISPLAY= cargo test --locked --release --lib \
-	--no-default-features --features "$features" \
 	-- --skip sesman::tests::ensure_restarts_dead_compositor_state
 
 root=$work/root
@@ -49,13 +46,16 @@ install -Dm755 "$top/contrib/wrdp/wrdp-openh264" "$root/usr/bin/wrdp-openh264"
 # openh264 build, which wrdp checks by hash; without it, "auto" still picks
 # H.264 for clients that offer it and FreeRDP shows a black screen.
 # wrdp-openh264 enable fetches that build and switches to "auto".
+# hardware_encoding: encode H.264 on the GPU through VA-API when there is one;
+# wrdp falls back to openh264 otherwise (fallback_to_software=true).
 # Run as a user, --generate-config points the certificate at that user's
 # ~/.config/wrdp; the service runs as root and reads /etc/wrdp.
 mkdir -p "$root/etc/wrdp"
 "$target"/release/wrdp --generate-config |
 	sed -e 's|^cert_path=.*|cert_path=/etc/wrdp/cert.pem|' \
 		-e 's|^key_path=.*|key_path=/etc/wrdp/key.pem|' \
-		-e 's|^codec=auto$|codec=bitmap|' > "$root/etc/wrdp/wrdp.ini"
+		-e 's|^codec=auto$|codec=bitmap|' \
+		-e '/^\[hardware_encoding\]$/,/^\[/ s|^enabled=false$|enabled=true|' > "$root/etc/wrdp/wrdp.ini"
 chmod 640 "$root/etc/wrdp/wrdp.ini"
 install -Dm644 "$top/contrib/debian/wrdp.pam" "$root/etc/pam.d/wrdp"
 install -Dm644 "$arch_dir/wrdp.service" "$root/usr/lib/systemd/system/wrdp.service"
@@ -74,7 +74,7 @@ Version: $version
 Architecture: $(dpkg --print-architecture)
 Maintainer: ntw <noreply@example.invalid>
 Depends: $depends, ntw, wlr-randr, util-linux, dbus-bin, libpam-modules
-Recommends: pipewire, wireplumber, pipewire-pulse
+Recommends: pipewire, wireplumber, pipewire-pulse, va-driver-all
 Suggests: curl, bzip2
 Section: net
 Priority: optional
