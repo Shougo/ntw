@@ -135,11 +135,9 @@ H.264 encoded on the CPU takes most of a core at 1920x1080. With
 default in the packages in `contrib`), wrdp encodes on the GPU through
 VA-API when the machine has a VA-API driver (intel-media-driver for
 recent Intel GPUs; `vainfo` from libva-utils lists what it can encode),
-and falls back to openh264 otherwise. Building wrdp with VA-API against
-libva 2.23 or later needs the patch in `contrib/arch/wrdp`.
+and falls back to openh264 otherwise.
 
 With H.264, set `mode=interactive` under `[performance.latency]` in
 `/etc/wrdp/wrdp.ini` (the default in the packages in `contrib`). In the
 default "balanced" mode wrdp holds back a small change such as a typed
-character and then resends the whole screen as a key frame, so typing
-lags (rcarmo/wrdp#13).
+character for a few frames, so typing lags a little.

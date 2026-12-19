@@ -49,7 +49,7 @@ install -Dm755 "$top/contrib/wrdp/wrdp-openh264" "$root/usr/bin/wrdp-openh264"
 # hardware_encoding: encode H.264 on the GPU through VA-API when there is one;
 # wrdp falls back to openh264 otherwise (fallback_to_software=true).
 # latency mode=interactive: "balanced" holds back small changes such as a
-# typed character and then resends the whole screen as a key frame.
+# typed character for a few frames.
 # Run as a user, --generate-config points the certificate at that user's
 # ~/.config/wrdp; the service runs as root and reads /etc/wrdp.
 mkdir -p "$root/etc/wrdp"
