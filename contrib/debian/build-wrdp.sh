@@ -48,6 +48,8 @@ install -Dm755 "$top/contrib/wrdp/wrdp-openh264" "$root/usr/bin/wrdp-openh264"
 # wrdp-openh264 enable fetches that build and switches to "auto".
 # hardware_encoding: encode H.264 on the GPU through VA-API when there is one;
 # wrdp falls back to openh264 otherwise (fallback_to_software=true).
+# latency mode=interactive: "balanced" holds back small changes such as a
+# typed character and then resends the whole screen as a key frame.
 # Run as a user, --generate-config points the certificate at that user's
 # ~/.config/wrdp; the service runs as root and reads /etc/wrdp.
 mkdir -p "$root/etc/wrdp"
@@ -55,7 +57,8 @@ mkdir -p "$root/etc/wrdp"
 	sed -e 's|^cert_path=.*|cert_path=/etc/wrdp/cert.pem|' \
 		-e 's|^key_path=.*|key_path=/etc/wrdp/key.pem|' \
 		-e 's|^codec=auto$|codec=bitmap|' \
-		-e '/^\[hardware_encoding\]$/,/^\[/ s|^enabled=false$|enabled=true|' > "$root/etc/wrdp/wrdp.ini"
+		-e '/^\[hardware_encoding\]$/,/^\[/ s|^enabled=false$|enabled=true|' \
+		-e '/^\[performance.latency\]$/,/^\[/ s|^mode=balanced$|mode=interactive|' > "$root/etc/wrdp/wrdp.ini"
 chmod 640 "$root/etc/wrdp/wrdp.ini"
 install -Dm644 "$top/contrib/debian/wrdp.pam" "$root/etc/pam.d/wrdp"
 install -Dm644 "$arch_dir/wrdp.service" "$root/usr/lib/systemd/system/wrdp.service"
