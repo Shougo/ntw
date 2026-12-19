@@ -6,7 +6,7 @@
 pkgname=wrdp
 _commit=2f9c50bc9fad94e80d43e50163479f2879df0fb1
 pkgver=0.1.1.r15.2f9c50b
-pkgrel=3
+pkgrel=4
 pkgdesc='Multi-user RDP server that starts a headless Wayland session per user (set up for ntw)'
 arch=('x86_64')
 url='https://github.com/rcarmo/wrdp'
@@ -42,6 +42,7 @@ source=(
   "git+$url.git#commit=$_commit"
   '0001-cros-libva-libva-2.23.patch'
   '0002-vaapi-sps-no-reorder.patch'
+  '0003-screencopy-damage.patch'
   'wrdp-compositor'
   'wrdp-openh264'
   'wrdp.pam'
@@ -50,6 +51,7 @@ source=(
 sha256sums=('SKIP'
             '05abbe030182bf0736ba72f10ccb6ee0c74fb54a80b1a8e60fadaf5c308cb8ec'
             '9abe55bc9dd25ad2476376ce77ed704274ea6cc40445a0f5d13f0c7b66aa7ec4'
+            'a2984c48a80fe24c75ee3ee1d9351ee0bdfcb41e8de3291283ef392691fac37a'
             '4c67ecf58d3e745ebc432268c6f8838467504f75da2e0c42ff2433137c868055'
             '3c928a9fc6d7d37385caaf7cdab2771454751829e0291d9d6409b9b28b987f3d'
             '6e63e1cd8b9fd53bb1165ee8cd7e21c2f0364850eb0001ee49bd072246b51dce'
@@ -63,6 +65,9 @@ prepare() {
   # Without a bitstream restriction in the SPS, the Windows decoder (mstsc)
   # holds frames back and the screen lags about half a second behind input.
   git apply "$srcdir/0002-vaapi-sps-no-reorder.patch"
+  # Without it, wrdp copies the whole screen on every refresh even when
+  # nothing changes and keeps most of a core busy.
+  git apply "$srcdir/0003-screencopy-damage.patch"
   export RUSTUP_TOOLCHAIN=stable
   cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
 }
