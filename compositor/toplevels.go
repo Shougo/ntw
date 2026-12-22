@@ -46,7 +46,7 @@ func (l *listedToplevel) add(v *xdgView) {
 			l.sigs.on(&h.events.request_fullscreen, func(data unsafe.Pointer) {
 				ev := (*C.struct_wlr_foreign_toplevel_handle_v1_fullscreen_event)(data)
 				if bool(ev.fullscreen) != v.Fullscreen() {
-					s.setFullscreen(v, bool(ev.fullscreen))
+					s.requestFullscreen(v, bool(ev.fullscreen), nil)
 				}
 			})
 			C.wlr_foreign_toplevel_handle_v1_set_activated(h, C.bool(v.active))

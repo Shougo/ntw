@@ -60,12 +60,43 @@ func (s *Server) arrange() {
 	s.showCurrent()
 }
 
-// setFullscreen sets v's fullscreen state, as "fullscreen" and client
-// requests do. A fullscreen view covers the whole output and the bars are
+// setFullscreen sets the fullscreen state of v, a tab, as "fullscreen" and
+// requestFullscreen do. A fullscreen view covers the whole output and the bars are
 // hidden while it is the current view.
 func (s *Server) setFullscreen(v View, on bool) {
 	v.SetFullscreen(on)
 	s.arrange()
+}
+
+// requestFullscreen makes v fullscreen or not, as the window itself or
+// another program (a taskbar) asks: on the output wlrOut, or, when it is
+// nil, among the tabs.
+func (s *Server) requestFullscreen(v View, on bool, wlrOut *C.struct_wlr_output) {
+	// Fullscreen on another output than the tabs' (wl-mirror): pinned
+	// there.
+	if o := s.pinTarget(wlrOut); on && o != nil &&
+		(s.ws.Contains(v) || s.pinnedOutput(v) != nil) {
+		s.pin(v, o)
+		return
+	}
+	// Leaving fullscreen, or going fullscreen among the tabs: a pinned
+	// window rejoins the tabs first.
+	if p := s.pinnedOutput(v); p != nil {
+		s.unpin(p)
+		if !on {
+			return
+		}
+	}
+	if !s.ws.Contains(v) {
+		v.SetFullscreen(on)
+		return
+	}
+	// Fullscreen is for tabs: a floating window that asks for it becomes
+	// the current tab first.
+	if on && v.Floating() {
+		s.setFloating(v, false)
+	}
+	s.setFullscreen(v, on)
 }
 
 // currentFullscreen says whether the view on screen is fullscreen.

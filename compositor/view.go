@@ -187,36 +187,10 @@ func (v *xdgView) handleMap() {
 // video player), as sway does. Before the first commit the request is only
 // recorded: handleCommit applies it.
 func (v *xdgView) handleRequestFullscreen() {
-	s := v.s
 	if !v.tl.base.initialized {
 		return
 	}
-	on := bool(v.tl.requested.fullscreen)
-	// Fullscreen on another output than the tabs' (wl-mirror):
-	// pinned there.
-	if o := s.pinTarget(v.tl.requested.fullscreen_output); on && o != nil &&
-		(s.ws.Contains(v) || s.pinnedOutput(v) != nil) {
-		s.pin(v, o)
-		return
-	}
-	// Leaving fullscreen, or going fullscreen among the tabs: a
-	// pinned window rejoins the tabs first.
-	if p := s.pinnedOutput(v); p != nil {
-		s.unpin(p)
-		if !on {
-			return
-		}
-	}
-	if s.ws.Contains(v) {
-		// Fullscreen is for tabs: a floating window that asks for it
-		// becomes the current tab first.
-		if on && v.floating {
-			s.setFloating(v, false)
-		}
-		s.setFullscreen(v, on)
-	} else {
-		v.SetFullscreen(on)
-	}
+	v.s.requestFullscreen(v, bool(v.tl.requested.fullscreen), v.tl.requested.fullscreen_output)
 }
 
 func (v *xdgView) handleCommit() {

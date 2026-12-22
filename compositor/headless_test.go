@@ -406,6 +406,37 @@ func TestHeadlessPinned(t *testing.T) {
 	}
 }
 
+// The window itself and other programs (a taskbar) ask for fullscreen the
+// same way.
+func TestHeadlessRequestFullscreen(t *testing.T) {
+	s, out := newHeadlessServer(t, 2)
+	o := outputNamed(t, s, out[1])
+	tab := &testView{title: "tab"}
+	mirror := &testView{title: "wl-mirror"}
+	s.addView(tab, 0)
+	s.addView(mirror, 0)
+
+	s.requestFullscreen(mirror, true, o.wlr)
+	if o.pinned != View(mirror) || s.ws.Contains(mirror) {
+		t.Fatal("not pinned to the output asked for")
+	}
+	// A taskbar takes a pinned window out of fullscreen: back to the tabs.
+	s.requestFullscreen(mirror, false, nil)
+	if o.pinned != nil || !s.ws.Contains(mirror) || mirror.fullscreen ||
+		mirror.area != windowArea(t, s, out[0]) {
+		t.Errorf("after leaving fullscreen: pinned=%v in tabs=%v fullscreen=%v area=%v",
+			o.pinned != nil, s.ws.Contains(mirror), mirror.fullscreen, mirror.area)
+	}
+
+	// A floating window becomes a tab to go fullscreen.
+	dlg := &testView{title: "dialog", floating: true}
+	s.addFloatView(dlg, 0)
+	s.requestFullscreen(dlg, true, nil)
+	if dlg.floating || s.ws.IsFloat(dlg) || !dlg.fullscreen {
+		t.Errorf("floating window: floating=%v fullscreen=%v", dlg.floating, dlg.fullscreen)
+	}
+}
+
 func TestHeadlessBarMode(t *testing.T) {
 	s, _ := newHeadlessServer(t, 1)
 	if s.bar == nil || s.bar.height == 0 {
