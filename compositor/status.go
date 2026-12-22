@@ -14,6 +14,7 @@ import (
 	"syscall"
 
 	"github.com/Shougo/ntw/bar"
+	"github.com/Shougo/ntw/internal/doorbell"
 )
 
 // statusCommand runs a status line program such as i3status-rs, as
@@ -22,7 +23,7 @@ import (
 //
 // A goroutine reads the program's output. wlroots must only be called on
 // the event loop thread, so the goroutine stores the latest blocks and
-// rings a pipe the event loop watches, like the IPC server does.
+// rings a bell the event loop watches, like the IPC server does.
 type statusCommand struct {
 	command string
 	cmd     *exec.Cmd
@@ -35,11 +36,9 @@ type statusCommand struct {
 	changed bool
 	exited  bool
 
-	done chan struct{} // closed when the program has been waited for
-
-	wakeR, wakeW int
-	source       *C.struct_wl_event_source
-	handle       cgo.Handle
+	bell   *doorbell.Bell // rung when blocks changes
+	source *C.struct_wl_event_source
+	handle cgo.Handle
 }
 
 // setStatusCommand starts command (run with sh -c) in place of the
@@ -59,13 +58,6 @@ func (s *Server) setStatusCommand(command string) error {
 		return nil
 	}
 
-	st := &statusCommand{command: command, done: make(chan struct{})}
-	var p [2]int
-	if err := syscall.Pipe2(p[:], syscall.O_NONBLOCK|syscall.O_CLOEXEC); err != nil {
-		return err
-	}
-	st.wakeR, st.wakeW = p[0], p[1]
-
 	cmd := exec.Command("/bin/sh", "-c", command)
 	cmd.Stderr = os.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{
@@ -78,19 +70,22 @@ func (s *Server) setStatusCommand(command string) error {
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		st.closePipe()
 		return err
 	}
-	if st.stdin, err = cmd.StdinPipe(); err != nil {
-		st.closePipe()
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+	bell, err := doorbell.New()
+	if err != nil {
 		return err
 	}
 	if err := cmd.Start(); err != nil {
-		st.closePipe()
+		bell.Close()
 		return err
 	}
-	st.cmd = cmd
 
+	st := &statusCommand{command: command, cmd: cmd, stdin: stdin, bell: bell}
 	st.handle = cgo.NewHandle(func() {
 		if blocks, ok := st.take(); ok && s.status == st {
 			s.statusBlocks = blocks
@@ -98,7 +93,7 @@ func (s *Server) setStatusCommand(command string) error {
 		}
 	})
 	st.source = C.ntw_event_loop_add_fd(C.wl_display_get_event_loop(s.display),
-		C.int(st.wakeR), C.uintptr_t(st.handle))
+		C.int(bell.FD()), C.uintptr_t(st.handle))
 	s.status = st
 
 	go func() {
@@ -115,7 +110,6 @@ func (s *Server) setStatusCommand(command string) error {
 		st.mu.Lock()
 		st.exited = true
 		st.mu.Unlock()
-		close(st.done)
 	}()
 	return nil
 }
@@ -126,7 +120,7 @@ func (st *statusCommand) post(blocks []bar.Block) {
 	st.blocks = blocks
 	st.changed = true
 	st.mu.Unlock()
-	syscall.Write(st.wakeW, []byte{0}) // a full pipe is rung already
+	st.bell.Ring()
 }
 
 func (st *statusCommand) hasExited() bool {
@@ -135,15 +129,10 @@ func (st *statusCommand) hasExited() bool {
 	return st.exited
 }
 
-// take empties the pipe and returns the latest blocks, if any arrived.
+// take quiets the bell and returns the latest blocks, if any arrived.
 // Updates in between are skipped: only the newest is drawn.
 func (st *statusCommand) take() ([]bar.Block, bool) {
-	var buf [64]byte
-	for {
-		if n, err := syscall.Read(st.wakeR, buf[:]); n <= 0 || err != nil {
-			break
-		}
-	}
+	st.bell.Quiet()
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if !st.changed {
@@ -158,19 +147,9 @@ func (st *statusCommand) take() ([]bar.Block, bool) {
 func (st *statusCommand) stop() {
 	C.wl_event_source_remove(st.source)
 	st.handle.Delete()
-	if st.cmd.Process != nil {
-		syscall.Kill(-st.cmd.Process.Pid, syscall.SIGTERM)
-	}
+	syscall.Kill(-st.cmd.Process.Pid, syscall.SIGTERM)
 	st.stdin.Close()
-	// The reader goroutine may still post until the program is gone;
-	// close the pipe after that. Neither end is watched any more.
-	go func() {
-		<-st.done
-		st.closePipe()
-	}()
-}
-
-func (st *statusCommand) closePipe() {
-	syscall.Close(st.wakeR)
-	syscall.Close(st.wakeW)
+	// The reader goroutine may still post until the program is gone; a
+	// closed bell ignores it.
+	st.bell.Close()
 }

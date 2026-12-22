@@ -1,21 +1,21 @@
 package compositor
 
 import (
-	"syscall"
 	"testing"
 
 	"github.com/Shougo/ntw/bar"
+	"github.com/Shougo/ntw/internal/doorbell"
 )
 
 // The reader goroutine posts; the event loop takes only the newest
 // blocks, once.
 func TestStatusPostTake(t *testing.T) {
-	var p [2]int
-	if err := syscall.Pipe2(p[:], syscall.O_NONBLOCK|syscall.O_CLOEXEC); err != nil {
+	bell, err := doorbell.New()
+	if err != nil {
 		t.Fatal(err)
 	}
-	st := &statusCommand{wakeR: p[0], wakeW: p[1]}
-	defer st.closePipe()
+	st := &statusCommand{bell: bell}
+	defer bell.Close()
 
 	if _, ok := st.take(); ok {
 		t.Fatal("take before any post")
@@ -28,11 +28,6 @@ func TestStatusPostTake(t *testing.T) {
 	}
 	if _, ok := st.take(); ok {
 		t.Fatal("the same update taken twice")
-	}
-	// The doorbell was emptied.
-	var buf [1]byte
-	if n, _ := syscall.Read(st.wakeR, buf[:]); n > 0 {
-		t.Fatal("pipe not emptied")
 	}
 	// The program ended: the status is cleared.
 	st.post(nil)

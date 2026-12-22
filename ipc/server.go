@@ -6,7 +6,8 @@ import (
 	"net"
 	"os"
 	"sync"
-	"syscall"
+
+	"github.com/Shougo/ntw/internal/doorbell"
 )
 
 // Call is a request waiting to be run on the compositor's thread.
@@ -30,9 +31,7 @@ type Server struct {
 	ln   net.Listener
 	path string
 
-	// A non-blocking pipe used as a doorbell. Raw fds, not *os.File:
-	// os.File.Fd would switch the fd to blocking mode.
-	wakeR, wakeW int
+	bell *doorbell.Bell // rung when pending gets a call
 
 	mu      sync.Mutex
 	pending []*Call
@@ -51,12 +50,12 @@ func Listen(path string) (*Server, error) {
 		ln.Close()
 		return nil, err
 	}
-	var p [2]int
-	if err := syscall.Pipe2(p[:], syscall.O_NONBLOCK|syscall.O_CLOEXEC); err != nil {
+	bell, err := doorbell.New()
+	if err != nil {
 		ln.Close()
 		return nil, err
 	}
-	s := &Server{ln: ln, path: path, wakeR: p[0], wakeW: p[1]}
+	s := &Server{ln: ln, path: path, bell: bell}
 	go s.accept()
 	return s, nil
 }
@@ -65,18 +64,11 @@ func Listen(path string) (*Server, error) {
 func (s *Server) Path() string { return s.path }
 
 // WakeFD becomes readable when calls are pending.
-func (s *Server) WakeFD() int { return s.wakeR }
+func (s *Server) WakeFD() int { return s.bell.FD() }
 
-// Pending empties the wake pipe and returns the calls received so far.
+// Pending returns the calls received since the last time.
 func (s *Server) Pending() []*Call {
-	// The pipe is only a doorbell; empty it. A byte written after this
-	// rings the bell again, so no call is missed.
-	var buf [64]byte
-	for {
-		if n, err := syscall.Read(s.wakeR, buf[:]); n <= 0 || err != nil {
-			break
-		}
-	}
+	s.bell.Quiet()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	calls := s.pending
@@ -88,8 +80,7 @@ func (s *Server) Pending() []*Call {
 func (s *Server) Close() error {
 	err := s.ln.Close()
 	os.Remove(s.path)
-	syscall.Close(s.wakeW)
-	syscall.Close(s.wakeR)
+	s.bell.Close()
 	return err
 }
 
@@ -120,8 +111,7 @@ func (s *Server) serve(c net.Conn) {
 		s.mu.Lock()
 		s.pending = append(s.pending, call)
 		s.mu.Unlock()
-		// EAGAIN means the pipe is full: the bell is already ringing.
-		syscall.Write(s.wakeW, []byte{0})
+		s.bell.Ring()
 		if err := enc.Encode(<-call.reply); err != nil {
 			return
 		}
