@@ -213,17 +213,15 @@ func (c *cursor) beginResize(v View, edges uint32) {
 	c.setImage(resizeCursor(edges))
 }
 
+// endGrab ends a grab as releasing its button does: the surface now under
+// the pointer gets the pointer focus.
 func (c *cursor) endGrab() {
-	if c.mode == grabResize {
-		c.grabView.EndResize()
-	}
-	c.mode = grabNone
-	c.grabView = nil
+	c.dropGrab()
 	c.pointerMoved(nowMsec())
 }
 
-// cancelAll ends any grab, as locking the screen does.
-func (c *cursor) cancelAll() {
+// dropGrab ends any grab, as locking the screen does.
+func (c *cursor) dropGrab() {
 	if c.mode == grabResize {
 		c.grabView.EndResize()
 	}
@@ -298,6 +296,14 @@ func (c *cursor) pointerMoved(timeMsec C.uint32_t) {
 	c.focusX, c.focusY = float64(c.wlr.x)-sx, float64(c.wlr.y)-sy
 	C.wlr_seat_pointer_notify_enter(c.s.seat, surf, C.double(sx), C.double(sy))
 	C.wlr_seat_pointer_notify_motion(c.s.seat, timeMsec, C.double(sx), C.double(sy))
+}
+
+// refreshPointer sends enter and motion again after what is under the
+// pointer changed though the pointer did not move.
+func (s *Server) refreshPointer() {
+	if s.cursor != nil {
+		s.cursor.pointerMoved(nowMsec())
+	}
 }
 
 // enterIfUncovered sends enter to the surface under the pointer when it

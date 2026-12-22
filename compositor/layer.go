@@ -3,7 +3,10 @@ package compositor
 // #include "wlr.h"
 import "C"
 
-import "unsafe"
+import (
+	"slices"
+	"unsafe"
+)
 
 // wlroots does not install the protocol headers its layer shell and output
 // power headers include, so they are generated here and kept in the
@@ -103,12 +106,7 @@ func (l *layerSurface) handleDestroy() {
 	l.sigs.removeAll()
 	s.unfocusLayer(l)
 	if o := l.out; o != nil {
-		for i, x := range o.layers {
-			if x == l {
-				o.layers = append(o.layers[:i], o.layers[i+1:]...)
-				break
-			}
-		}
+		o.layers = slices.DeleteFunc(o.layers, func(x *layerSurface) bool { return x == l })
 		// The scene node goes away with the surface.
 		s.arrangeLayers(o)
 	}
@@ -173,7 +171,7 @@ func layerOrder(ls []layerInfo) []int {
 
 // destroyLayers closes the layer surfaces of an output that goes away.
 func (o *output) destroyLayers() {
-	for _, l := range append([]*layerSurface(nil), o.layers...) {
+	for _, l := range slices.Clone(o.layers) {
 		l.out = nil
 		C.wlr_layer_surface_v1_destroy(l.ls)
 	}

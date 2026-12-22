@@ -5,6 +5,7 @@ import "C"
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unsafe"
 )
@@ -53,6 +54,11 @@ func (s *Server) effectiveMods(b *binding) uint32 {
 	return b.mods
 }
 
+// sameKeys says whether b is pressed with the given keys (from parseKeys).
+func (b *binding) sameKeys(mods uint32, useMod bool, sym C.xkb_keysym_t) bool {
+	return b.mods == mods && b.useMod == useMod && b.sym == sym
+}
+
 // parseKeys parses a key spec such as "mod+Shift+Return" or
 // "XF86AudioMute". Modifier names are case-insensitive; the key is an
 // xkb keysym name, also case-insensitive.
@@ -98,9 +104,8 @@ func (s *Server) bindWith(spec string, args []string, inhibited bool) error {
 	}
 	b := binding{keys: spec, mods: mods, useMod: useMod, sym: sym, args: args, inhibited: inhibited}
 	for i := range s.bindings {
-		o := &s.bindings[i]
-		if o.mods == mods && o.useMod == useMod && o.sym == sym {
-			*o = b
+		if s.bindings[i].sameKeys(mods, useMod, sym) {
+			s.bindings[i] = b
 			return nil
 		}
 	}
@@ -114,9 +119,9 @@ func (s *Server) unbind(spec string) error {
 	if err != nil {
 		return err
 	}
-	for i, o := range s.bindings {
-		if o.mods == mods && o.useMod == useMod && o.sym == sym {
-			s.bindings = append(s.bindings[:i], s.bindings[i+1:]...)
+	for i := range s.bindings {
+		if s.bindings[i].sameKeys(mods, useMod, sym) {
+			s.bindings = slices.Delete(s.bindings, i, i+1)
 			return nil
 		}
 	}

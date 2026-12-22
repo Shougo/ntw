@@ -101,11 +101,7 @@ func (s *Server) showCurrent() {
 	// What is on screen changed: an inhibitor may have come into view or
 	// gone out of it.
 	s.idle.update()
-	// The surface under the pointer changed even though the pointer did
-	// not move.
-	if s.cursor != nil {
-		s.cursor.pointerMoved(nowMsec())
-	}
+	s.refreshPointer()
 }
 
 func (s *Server) focus(v View) {

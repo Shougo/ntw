@@ -109,9 +109,7 @@ func (sl *sessionLock) addSurface(ls *C.struct_wlr_session_lock_surface_v1) {
 
 	lsf.sigs.on(&ls.surface.events._map, func(unsafe.Pointer) {
 		s.refocusKeyboard()
-		if s.cursor != nil {
-			s.cursor.pointerMoved(nowMsec())
-		}
+		s.refreshPointer()
 	})
 	lsf.sigs.on(&ls.events.destroy, func(unsafe.Pointer) {
 		lsf.sigs.removeAll()
@@ -140,7 +138,7 @@ func (s *Server) setLocked(on bool) {
 	C.wlr_scene_node_set_enabled(&s.lockTree.node, C.bool(on))
 	s.paintLock()
 	if s.cursor != nil && on {
-		s.cursor.cancelAll()
+		s.cursor.dropGrab()
 	}
 	// showCurrent restores the top layer's state, the focus and the
 	// pointer focus.

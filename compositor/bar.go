@@ -328,9 +328,7 @@ func (s *Server) initDragHover() {
 		if s.dragging() {
 			s.activateBarTarget(s.hoverTarget)
 			// The window under the pointer changed; let the drag know.
-			if s.cursor != nil {
-				s.cursor.pointerMoved(nowMsec())
-			}
+			s.refreshPointer()
 		}
 	})
 	s.hoverTimer = C.ntw_event_loop_add_timer(C.wl_display_get_event_loop(s.display),

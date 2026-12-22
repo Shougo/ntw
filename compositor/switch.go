@@ -5,7 +5,6 @@ import "C"
 
 import (
 	"fmt"
-	"log"
 	"strings"
 	"unsafe"
 )
@@ -55,9 +54,7 @@ func cmdBindSwitch(s *Server, args []string) (string, error) {
 	// change nothing do nothing.
 	name, state, _ := strings.Cut(args[0], ":")
 	if s.switchState(name) == state {
-		if _, err := s.runCommand(args[1:]); err != nil {
-			log.Printf("ntw: %s: %v", args[0], err)
-		}
+		s.runBound(args[0], args[1:])
 	}
 	return "", nil
 }
@@ -89,9 +86,7 @@ func (s *Server) addSwitch(dev *C.struct_wlr_input_device) {
 			args, ok := s.switchBindings[key]
 			debugf("switch %s (bound: %v)", key, ok)
 			if ok {
-				if _, err := s.runCommand(args); err != nil {
-					log.Printf("ntw: %s: %v", key, err)
-				}
+				s.runBound(key, args)
 			}
 		}
 	})

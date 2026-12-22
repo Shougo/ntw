@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"syscall"
@@ -75,15 +74,7 @@ func main() {
 	s.RunInit()
 
 	if *startup != "" {
-		cmd := exec.Command("/bin/sh", "-c", *startup)
-		cmd.Stdout = os.Stdout
-		cmd.Stderr = os.Stderr
-		if err := cmd.Start(); err != nil {
-			log.Printf("ntw: startup command: %v", err)
-		} else {
-			// Reap the child so it does not stay a zombie.
-			go cmd.Wait()
-		}
+		compositor.Spawn(*startup)
 	}
 
 	// Ctrl-C in the parent terminal ends the session cleanly.

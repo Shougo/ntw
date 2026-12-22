@@ -65,6 +65,14 @@ func (s *Server) runCommand(args []string) (string, error) {
 	return out, nil
 }
 
+// runBound runs the command bound to a key or a switch. Nobody waits for
+// an answer, so an error goes to the log.
+func (s *Server) runBound(trigger string, args []string) {
+	if _, err := s.runCommand(args); err != nil {
+		log.Printf("ntw: %s: %v", trigger, err)
+	}
+}
+
 func cmdVersion(_ *Server, args []string) (string, error) {
 	if len(args) != 1 {
 		return "", fmt.Errorf("want one argument")
@@ -79,7 +87,7 @@ func cmdSpawn(_ *Server, args []string) (string, error) {
 	if len(args) == 0 {
 		return "", fmt.Errorf("want a command")
 	}
-	spawn(strings.Join(args, " "))
+	Spawn(strings.Join(args, " "))
 	return "", nil
 }
 
@@ -136,8 +144,8 @@ func (s *Server) runInit(reload bool) {
 	}()
 }
 
-// spawn runs cmd with sh -c and does not wait for it.
-func spawn(cmd string) {
+// Spawn runs cmd with sh -c and does not wait for it.
+func Spawn(cmd string) {
 	c := exec.Command("/bin/sh", "-c", cmd)
 	c.Stdout = os.Stdout
 	c.Stderr = os.Stderr
