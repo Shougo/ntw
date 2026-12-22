@@ -3,11 +3,13 @@
 // and does not use cgo, so it is built and tested without wlroots.
 package tabs
 
+import "slices"
+
 // List is an ordered list with one current item, like the tabs of a
 // workspace.
 type List[T comparable] struct {
 	items []T
-	cur   int // index into items; meaningless when items is empty
+	cur   int // index into items; 0 when items is empty
 }
 
 // Current returns the current item and true, or the zero value and false
@@ -32,16 +34,10 @@ func (t *List[T]) SelectIndex(i int) bool {
 // Add inserts v right after the current item and makes it current, as sway
 // does for new windows in a tabbed container.
 func (t *List[T]) Add(v T) {
-	if len(t.items) == 0 {
-		t.items = []T{v}
-		t.cur = 0
-		return
+	if len(t.items) > 0 {
+		t.cur++
 	}
-	i := t.cur + 1
-	t.items = append(t.items, v)
-	copy(t.items[i+1:], t.items[i:])
-	t.items[i] = v
-	t.cur = i
+	t.items = slices.Insert(t.items, t.cur, v)
 }
 
 // Remove deletes v. If v was current, the item before it becomes current
@@ -51,13 +47,8 @@ func (t *List[T]) Remove(v T) bool {
 	if i < 0 {
 		return false
 	}
-	t.items = append(t.items[:i], t.items[i+1:]...)
-	switch {
-	case len(t.items) == 0:
-		t.cur = 0
-	case i < t.cur:
-		t.cur--
-	case i == t.cur && t.cur > 0:
+	t.items = slices.Delete(t.items, i, i+1)
+	if i <= t.cur && t.cur > 0 {
 		t.cur--
 	}
 	return true
@@ -99,11 +90,4 @@ func (t *List[T]) Items() []T { return t.items }
 func (t *List[T]) Len() int { return len(t.items) }
 
 // Index returns the position of v, or -1 when v is not in the list.
-func (t *List[T]) Index(v T) int {
-	for i, x := range t.items {
-		if x == v {
-			return i
-		}
-	}
-	return -1
-}
+func (t *List[T]) Index(v T) int { return slices.Index(t.items, v) }

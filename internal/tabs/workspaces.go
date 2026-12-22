@@ -54,28 +54,32 @@ func (w *Workspaces[T]) Add(v T) { w.Current().Add(v) }
 // AddTo puts v in workspace n (1-based) as its current tab; 0 or an
 // invalid n means the current workspace.
 func (w *Workspaces[T]) AddTo(n int, v T) {
+	w.list[w.index(n)].Add(v)
+}
+
+// index is the index of workspace n (1-based); 0 or an invalid n means the
+// current workspace.
+func (w *Workspaces[T]) index(n int) int {
 	if n < 1 || n > NumWorkspaces {
-		n = w.cur + 1
+		return w.cur
 	}
-	w.list[n-1].Add(v)
+	return n - 1
+}
+
+// pushFloat puts v on top of the floating windows of workspace index i,
+// focused there.
+func (w *Workspaces[T]) pushFloat(i int, v T) {
+	w.floats[i] = append(w.floats[i], v)
+	w.floatFocus[i] = true
 }
 
 // AddFloatTo puts v on top of workspace n's floating windows, focused
 // there; 0 or an invalid n means the current workspace.
-func (w *Workspaces[T]) AddFloatTo(n int, v T) {
-	if n < 1 || n > NumWorkspaces {
-		n = w.cur + 1
-	}
-	w.floats[n-1] = append(w.floats[n-1], v)
-	w.floatFocus[n-1] = true
-}
+func (w *Workspaces[T]) AddFloatTo(n int, v T) { w.pushFloat(w.index(n), v) }
 
 // AddFloat puts v on top of the current workspace's floating windows and
 // gives it the focus.
-func (w *Workspaces[T]) AddFloat(v T) {
-	w.floats[w.cur] = append(w.floats[w.cur], v)
-	w.floatFocus[w.cur] = true
-}
+func (w *Workspaces[T]) AddFloat(v T) { w.pushFloat(w.cur, v) }
 
 // Remove deletes v from whichever workspace has it, as a tab or a floating
 // window. It reports whether v was found, and whether it was on the
@@ -155,13 +159,10 @@ func (w *Workspaces[T]) FocusWindow(v T) bool {
 func (w *Workspaces[T]) SetFloating(v T, on bool) bool {
 	for i := range w.list {
 		switch {
-		case on && w.list[i].Index(v) >= 0:
-			w.list[i].Remove(v)
-			w.floats[i] = append(w.floats[i], v)
-			w.floatFocus[i] = true
+		case on && w.list[i].Remove(v):
+			w.pushFloat(i, v)
 			return true
-		case !on && slices.Contains(w.floats[i], v):
-			w.removeFloat(i, v)
+		case !on && w.removeFloat(i, v):
 			w.list[i].Add(v)
 			w.floatFocus[i] = false
 			return true
