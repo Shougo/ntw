@@ -75,6 +75,35 @@ PATH=$PWD:$PATH ./ntw -c examples/init-nested
 Without a login manager, run `ntw` from a text console: a tty, or kmscon
 through `kmscon-launch-gui ntw`.
 
+## Starting programs in place
+
+`ntwctl session` prints the open windows as a shell script that starts
+their programs again, each on its workspace and with the tabs in the same
+order. Save it when the windows are where you want them at login:
+
+```sh
+ntwctl session > ~/.config/ntw/session
+```
+
+`examples/init` runs that file at login, but not on reload. Each window is
+one line, made to be edited:
+
+```sh
+# Mozilla Firefox
+ntwctl spawn --workspace 2 --app-id firefox firefox
+```
+
+Check the commands: they are those of the running programs, which is not
+always how a program is started (Flatpak and Snap programs, terminals with
+a server). The command of an X11 window is not known and is left for you to
+fill in. A browser that opens its own windows again needs only one line.
+What programs show (pages, files, shells) is not saved.
+
+`--app-id` finds the window of a program that hands over to an instance
+already running. The place counts for one window, opened within a minute;
+unlike a `rule`, it does not hold for later ones. `spawn` takes the same
+options in a key binding.
+
 ## Remote desktop (RDP)
 
 ntw has no RDP server of its own. [wrdp](https://github.com/rcarmo/wrdp)

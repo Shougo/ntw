@@ -116,6 +116,18 @@ if [ -z "$NTW_RELOAD" ]; then
 		systemctl --user set-environment DISPLAY=:0
 		dbus-update-activation-environment --systemd DISPLAY=:0
 	fi
+
+	# Start the programs of a saved session, each window on its
+	# workspace. Save the windows open now with
+	#   ntwctl session > ~/.config/ntw/session
+	# and edit that file as you like; without it nothing happens here.
+	# Not in a remote desktop (wrdp) session, which runs headless.
+	session=${XDG_CONFIG_HOME:-$HOME/.config}/ntw/session
+	if [ -r "$session" ] && [ "$WLR_BACKENDS" != headless ]; then
+		out=$(sh "$session" 2>&1)
+		[ -z "$out" ] || errs="$errs$session: $out
+"
+	fi
 fi
 
 # Keep this at the end. ntw itself shows nothing when the init file has

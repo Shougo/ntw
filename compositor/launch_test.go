@@ -1,6 +1,7 @@
 package compositor
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -123,5 +124,48 @@ func TestHeadlessLaunchOrder(t *testing.T) {
 	s.launches.add(launch{pid: 900}, time.Now())
 	if s.launchOf(&testView{pid: 900, dialog: true}) != nil {
 		t.Error("a dialog took the launch")
+	}
+}
+
+func TestHeadlessSession(t *testing.T) {
+	s, _ := newHeadlessServer(t, 1)
+	s.addView(&testView{title: "a\nb", appID: "x y"}, 2)
+	s.addView(&testView{title: "current", appID: "cur"}, 2)
+	s.addFloatView(&testView{title: "float", floating: true}, 3)
+	s.addFloatView(&testView{title: "dialog", floating: true, dialog: true}, 3)
+	run(t, s, "workspace", "3")
+
+	var got []string
+	for _, l := range strings.Split(run(t, s, "session"), "\n") {
+		if strings.Contains(l, "ntwctl ") && !strings.Contains(l, `"ntwctl`) || l == "# a b" {
+			got = append(got, l)
+		}
+	}
+	want := []string{
+		"# a b",
+		"# ntwctl spawn --workspace 2 --app-id 'x y' --no-focus COMMAND",
+		"# ntwctl spawn --workspace 2 --app-id cur COMMAND",
+		"# ntwctl spawn --workspace 3 --floating COMMAND",
+		"ntwctl workspace 3",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestCommandLine(t *testing.T) {
+	for _, c := range []struct{ cmdline, exe, cwd, want string }{
+		{"firefox\x00", "/usr/lib/firefox/firefox", "", "firefox"},
+		{"nvim\x00it's a file\x00\x00", "/usr/bin/nvim", "/home/me/a b", `cd '/home/me/a b' && nvim 'it'\''s a file' ''`},
+		{"mpv\x00a\x00\x00b\x00", "/usr/bin/mpv", "/", "mpv a '' b"},
+		{"/opt/chrome/chrome --x=1 http://a/?b&c", "/opt/chrome/chrome", "", "/opt/chrome/chrome --x=1 'http://a/?b&c'"},
+		{"/opt/My App/app\x00", "/opt/My App/app", "", "'/opt/My App/app'"},
+		{"./ng\x00", "/home/me/ng/ng", "", "/home/me/ng/ng"},
+		{"xwayland-satellite\x00:0\x00", "/usr/bin/xwayland-satellite", "", ""},
+		{"", "", "", ""},
+	} {
+		if got := commandLine(c.cmdline, c.exe, c.cwd); got != c.want {
+			t.Errorf("%q: got %s, want %s", c.cmdline, got, c.want)
+		}
 	}
 }

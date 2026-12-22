@@ -114,6 +114,30 @@ check "tab and workspace commands" sh -c 'ntwctl tab next && ntwctl workspace 2 
 check "fullscreen and floating" sh -c 'ntwctl fullscreen toggle && ntwctl fullscreen toggle && ntwctl floating toggle && ntwctl floating toggle'
 check "bar mode" sh -c 'ntwctl bar mode toggle && ntwctl bar mode toggle'
 
+# "session" prints commands that open the windows again in place: run
+# them after closing the windows, and it prints the same again. The
+# second foot is opened by a server, so only its app_id tells whose
+# window it is.
+check "foot server" ntwctl spawn "foot --server=$dir/foot.sock"
+wait_for 10 test -S "$dir/foot.sock"
+check "spawn with a place" ntwctl spawn --workspace 3 --app-id one foot --app-id one
+check "spawn through a server" ntwctl spawn --workspace 3 --app-id two --no-focus "footclient -s $dir/foot.sock --app-id two"
+check "spawn floating" ntwctl spawn --workspace 4 --app-id three --floating "sleep 0.5; foot --app-id three"
+if wait_for 15 sh -c "[ \$(grep -c 'launch: app_id=' '$log') -eq 3 ]"; then pass "the windows were placed"; else fail "the windows were placed"; fi
+# Titles change with the shell's prompt; compare the commands. The
+# server's window has the server's command: put the client's there, as a
+# user would.
+places() { ntwctl session | grep '^ntwctl ' | grep -v ' --app-id foot '; }
+places | sed "s#foot --server=$dir/foot.sock#footclient -s $dir/foot.sock --app-id two#" >"$dir/session"
+check "session lists them in order" sh -c "[ \"\$(sed 's/.*--app-id \([a-z]*\) .*/\1/' '$dir/session' | tr '\n' ' ')\" = 'one two three ntwctl workspace 1 ' ]"
+check "session keeps the current tab and floating" sh -c "grep -q 'workspace 3 --app-id one .foot' '$dir/session' && grep -q 'app-id two --no-focus' '$dir/session' && grep -q 'workspace 4 --app-id three --floating' '$dir/session'"
+check "close the windows" sh -c 'ntwctl workspace 3 && ntwctl close && sleep 0.5 && ntwctl close && ntwctl workspace 4 && ntwctl close && sleep 0.5'
+check "they are gone" sh -c "! ntwctl session | grep -q -e 'app-id one' -e 'app-id two' -e 'app-id three'"
+check "run the session" sh "$dir/session"
+if wait_for 15 sh -c "[ \$(grep -c 'launch: app_id=' '$log') -eq 6 ]"; then pass "the windows came back"; else fail "the windows came back"; fi
+places | sed "s#foot --server=$dir/foot.sock#footclient -s $dir/foot.sock --app-id two#" >"$dir/session2"
+check "in the same places" diff "$dir/session" "$dir/session2"
+
 # Outputs. The backend decides which output it puts at the left; L is
 # that one, R the other.
 L=$(ntwctl output | awk '/ at 0,0 / { print $1 }')
