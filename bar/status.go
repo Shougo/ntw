@@ -137,12 +137,11 @@ func drawBlocks(img *image.RGBA, blocks []Block, f *Font, st StatusStyle) {
 	}
 }
 
-// TextWidth returns the width of s in pixels, with each character measured
-// in the face that draws it.
+// TextWidth returns the width of s in pixels, as drawText draws it.
 func TextWidth(s string, f *Font) int {
 	var w fixed.Int26_6
 	for _, r := range s {
-		w += f.glyph(r).width
+		w += f.glyph(r).adv
 	}
 	return w.Ceil()
 }

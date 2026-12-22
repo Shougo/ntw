@@ -276,3 +276,25 @@ func BenchmarkRender(b *testing.B) {
 		Render(1920, tabs, f, DefaultStyle)
 	}
 }
+
+// A character no font has leaves a gap; the end of the text after it was
+// once cut off, as the gap was not measured.
+func TestMissingCharacterDoesNotCutTheText(t *testing.T) {
+	f := testFont(t)
+	if got, want := TextWidth("あa", f), TextWidth("a", f); got <= want {
+		t.Errorf("TextWidth with a missing character = %d, without %d", got, want)
+	}
+	inked := func(text string) int {
+		img := RenderStatus(200, nil, []Block{{FullText: text}}, f, DefaultStatusStyle)
+		n := 0
+		for i := 0; i < len(img.Pix); i += 4 {
+			if img.Pix[i] != 0 {
+				n++
+			}
+		}
+		return n
+	}
+	if got, want := inked("ああa"), inked("a"); got != want {
+		t.Errorf("%d pixels of text drawn after missing characters, want %d", got, want)
+	}
+}

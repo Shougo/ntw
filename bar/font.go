@@ -252,10 +252,9 @@ func parseFcMatch(family, out string) (Match, int, error) {
 // glyph is one character as the font draws it.
 type glyph struct {
 	mask image.Alpha // its shape, around a dot at (0, 0); empty for none
-	adv  fixed.Int26_6
-	// width is adv as TextWidth counts it: 0 when no face has the
-	// character.
-	width fixed.Int26_6
+	// adv is how far the text moves on: also past a character that no
+	// face has, which leaves a gap.
+	adv fixed.Int26_6
 }
 
 // maxGlyphs bounds the cache of glyph: far more than the bars show at a
@@ -282,9 +281,6 @@ func (f *Font) glyph(r rune) *glyph {
 		// The face draws the next glyph into the same mask: copy it.
 		g.mask = *image.NewAlpha(dr)
 		draw.Draw(&g.mask, dr, mask, mp, draw.Src)
-	}
-	if adv, ok := fc.GlyphAdvance(r); ok {
-		g.width = adv
 	}
 	if len(f.glyphs) >= maxGlyphs {
 		clear(f.glyphs)
