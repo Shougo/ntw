@@ -3,9 +3,11 @@
 package bar
 
 import (
+	"bytes"
 	"fmt"
 	"image"
 	"image/draw"
+	"io"
 	"math"
 	"os"
 	"os/exec"
@@ -130,12 +132,9 @@ func LoadFont(families []string, sizePt, dpi float64) (*Font, error) {
 		}
 		if !seen[fileIndex{m.File, index}] {
 			seen[fileIndex{m.File, index}] = true
-			var data []byte
-			if data, m.Err = os.ReadFile(m.File); m.Err == nil {
-				var sf *sfnt.Font
-				if sf, m.Err = parse(data, index); m.Err == nil {
-					sfnts = append(sfnts, sf)
-				}
+			var sf *sfnt.Font
+			if sf, m.Err = parseFile(m.File, index); m.Err == nil {
+				sfnts = append(sfnts, sf)
 			}
 		}
 		matches = append(matches, m)
@@ -159,7 +158,7 @@ func NewFont(datas [][]byte, indexes []int, sizePt, dpi float64) (*Font, error) 
 	}
 	sfnts := make([]*sfnt.Font, len(datas))
 	for i, data := range datas {
-		sf, err := parse(data, indexes[i])
+		sf, err := parse(bytes.NewReader(data), indexes[i])
 		if err != nil {
 			return nil, err
 		}
@@ -198,11 +197,32 @@ func newFont(sfnts []*sfnt.Font, sizePt, dpi float64) (*Font, error) {
 	return f, nil
 }
 
-func parse(data []byte, index int) (*sfnt.Font, error) {
-	if c, err := opentype.ParseCollection(data); err == nil && c.NumFonts() > 1 {
+// parseFile parses the font at index in a font file. The font reads the
+// parts it needs from the file when it needs them, instead of ntw holding
+// the whole file in memory: a CJK font is 20 MB, of which the bars use a
+// few hundred characters.
+//
+// The file therefore stays open; the garbage collector closes it once the
+// font is no longer used. A package upgrade puts a new file in place of
+// the old one, which stays readable here until then.
+func parseFile(path string, index int) (*sfnt.Font, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	sf, err := parse(file, index)
+	if err != nil {
+		file.Close()
+		return nil, err
+	}
+	return sf, nil
+}
+
+func parse(src io.ReaderAt, index int) (*sfnt.Font, error) {
+	if c, err := opentype.ParseCollectionReaderAt(src); err == nil && c.NumFonts() > 1 {
 		return c.Font(index)
 	}
-	return opentype.Parse(data)
+	return opentype.ParseReaderAt(src)
 }
 
 // fcMatch returns the file fontconfig picks for family, with the family
