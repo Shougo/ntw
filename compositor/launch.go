@@ -20,6 +20,7 @@ import (
 // ("ntwctl session" writes one) starts a session's programs in place.
 type launch struct {
 	pid       int    // of the shell that runs the command
+	cmd       string // the command, for "session"
 	seq       int    // counts launches: tabs keep this order
 	workspace int    // 1-based; 0 is the one on screen when the window opens
 	appID     string // "" for any
@@ -42,6 +43,8 @@ type launches struct {
 	// waiting. They open in any order; this puts them in the order they
 	// were launched.
 	placed map[View]int
+	// commands has the command that opened each window, while it is open.
+	commands map[View]string
 }
 
 // parseSpawn splits the arguments of "spawn" into its options and the
@@ -84,7 +87,7 @@ func cmdSpawn(s *Server, args []string) (string, error) {
 		return "", err
 	}
 	if placed {
-		l.pid = pid
+		l.pid, l.cmd = pid, cmd
 		s.launches.add(l, time.Now())
 	}
 	return "", nil
@@ -106,6 +109,12 @@ func (ls *launches) expire(now time.Time) {
 	if len(ls.waiting) == 0 {
 		ls.placed = nil
 	}
+}
+
+// pending says whether a launch still waits for its window.
+func (ls *launches) pending() bool {
+	ls.expire(time.Now())
+	return len(ls.waiting) > 0
 }
 
 // find returns the launch that a window of process pid belongs to, nil
@@ -177,6 +186,10 @@ func (s *Server) launchOf(v View) *launch {
 func (s *Server) addLaunched(v View, l launch, n int) {
 	ls := &s.launches
 	ls.take(l.seq)
+	if ls.commands == nil {
+		ls.commands = map[View]string{}
+	}
+	ls.commands[v] = l.cmd
 	debugf("launch: app_id=%q workspace=%d", v.AppID(), n)
 	if v.Floating() {
 		s.addFloatView(v, n)

@@ -114,6 +114,8 @@ type Server struct {
 	focused View
 	// launches are the programs whose windows "spawn" places.
 	launches launches
+	// autosave is nil without "session autosave".
+	autosave *autosave
 	// layerFocus is a layer surface that has the keyboard instead of
 	// focused, such as a launcher.
 	layerFocus *layerSurface
@@ -353,6 +355,8 @@ func (s *Server) Destroy() {
 	// not ntw's bookkeeping: the scene goes before the outputs, whose
 	// destroy handlers then must not lay anything out.
 	s.shuttingDown = true
+	s.autosave.stop()
+	s.autosave = nil
 	if s.ipc != nil {
 		C.wl_event_source_remove(s.ipcSource)
 		s.ipcHandle.Delete()

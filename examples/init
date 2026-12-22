@@ -120,13 +120,26 @@ if [ -z "$NTW_RELOAD" ]; then
 	# Start the programs of a saved session, each window on its
 	# workspace. Save the windows open now with
 	#   ntwctl session > ~/.config/ntw/session
-	# and edit that file as you like; without it nothing happens here.
+	# and edit that file as you like.
+	# ntw also keeps the windows of the moment in a file of its own, which
+	# it removes when it exits. If that file is there now, ntw crashed: go
+	# on from it instead. It is renamed first, so that a program that makes
+	# ntw crash again is not started at every login.
 	# Not in a remote desktop (wrdp) session, which runs headless.
-	session=${XDG_CONFIG_HOME:-$HOME/.config}/ntw/session
-	if [ -r "$session" ] && [ "$WLR_BACKENDS" != headless ]; then
-		out=$(sh "$session" 2>&1)
-		[ -z "$out" ] || errs="$errs$session: $out
+	if [ "$WLR_BACKENDS" != headless ]; then
+		session=${XDG_CONFIG_HOME:-$HOME/.config}/ntw/session
+		state=${XDG_STATE_HOME:-$HOME/.local/state}/ntw
+		mkdir -p "$state"
+		if [ -e "$state/session" ]; then
+			mv -f "$state/session" "$state/session.crashed"
+			session=$state/session.crashed
+		fi
+		if [ -r "$session" ]; then
+			out=$(sh "$session" 2>&1)
+			[ -z "$out" ] || errs="$errs$session: $out
 "
+		fi
+		c session autosave "$state/session"
 	fi
 fi
 

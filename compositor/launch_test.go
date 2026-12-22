@@ -1,6 +1,8 @@
 package compositor
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -167,5 +169,49 @@ func TestCommandLine(t *testing.T) {
 		if got := commandLine(c.cmdline, c.exe, c.cwd); got != c.want {
 			t.Errorf("%q: got %s, want %s", c.cmdline, got, c.want)
 		}
+	}
+}
+
+func TestHeadlessAutosave(t *testing.T) {
+	s, _ := newHeadlessServer(t, 1)
+	path := filepath.Join(t.TempDir(), "session")
+	saved := func() string {
+		b, _ := os.ReadFile(path)
+		return string(b)
+	}
+	refused(t, s, "session", "autosave", "relative")
+	refused(t, s, "session", "autosave", path, "more")
+	refused(t, s, "session", "frob")
+	run(t, s, "session", "autosave", path)
+	if !strings.Contains(saved(), "ntwctl workspace 1\n") {
+		t.Errorf("not saved at once: %q", saved())
+	}
+
+	// A launched window keeps its command. Nothing is saved until the
+	// window is there.
+	v := &testView{title: "v", pid: 900, appID: "v"}
+	s.launches.add(launch{pid: 900, cmd: "flatpak run v", workspace: 2}, time.Now())
+	run(t, s, "workspace", "3")
+	if err := s.autosave.save(); err != nil || strings.Contains(saved(), "workspace 3") {
+		t.Errorf("saved while a launch waits: %v", err)
+	}
+	s.addLaunched(v, *s.launchOf(v), 2)
+	if err := s.autosave.save(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(saved(), "\nntwctl spawn --workspace 2 --app-id v 'flatpak run v'\n") {
+		t.Errorf("saved %q", saved())
+	}
+	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("mode %v, %v", fi.Mode(), err)
+	}
+	s.removeView(v)
+	if len(s.launches.commands) != 0 {
+		t.Error("the command of a closed window is kept")
+	}
+
+	run(t, s, "session", "autosave")
+	if _, err := os.Stat(path); !os.IsNotExist(err) || s.autosave != nil {
+		t.Errorf("still there after stopping: %v", err)
 	}
 }

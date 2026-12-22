@@ -86,7 +86,8 @@ ntwctl session > ~/.config/ntw/session
 ```
 
 `examples/init` runs that file at login, but not on reload. Each window is
-one line, made to be edited:
+one line, made to be edited. A window opened by such a line keeps its
+command when you save again:
 
 ```sh
 # Mozilla Firefox
@@ -98,6 +99,12 @@ always how a program is started (Flatpak and Snap programs, terminals with
 a server). The command of an X11 window is not known and is left for you to
 fill in. A browser that opens its own windows again needs only one line.
 What programs show (pages, files, shells) is not saved.
+
+After a crash the file saved by hand may be out of date, so `examples/init`
+also runs `ntwctl session autosave FILE`: ntw writes the same script to
+FILE two seconds after a change, and removes it on a normal exit. When the
+file is still there at login, ntw did not exit normally, and the init file
+starts from it instead.
 
 `--app-id` finds the window of a program that hands over to an instance
 already running. The place counts for one window, opened within a minute;

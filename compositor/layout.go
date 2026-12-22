@@ -133,6 +133,7 @@ func (s *Server) showCurrent() {
 	// gone out of it.
 	s.idle.update()
 	s.refreshPointer()
+	s.autosave.changed()
 }
 
 func (s *Server) focus(v View) {
@@ -262,6 +263,7 @@ func (s *Server) focusView(v View) {
 
 // removeView is called when a view is unmapped.
 func (s *Server) removeView(v View) {
+	delete(s.launches.commands, v)
 	if o := s.pinnedOutput(v); o != nil {
 		o.pinned = nil
 		if s.cursor != nil {
@@ -283,6 +285,7 @@ func (s *Server) removeView(v View) {
 		s.showCurrent()
 	} else {
 		s.updateBar() // the workspace list may have lost an entry
+		s.autosave.changed()
 	}
 }
 
@@ -310,6 +313,7 @@ func (s *Server) prevView() {
 func (s *Server) moveView(d int) {
 	if s.ws.Current().MoveCurrent(d) {
 		s.updateBar()
+		s.autosave.changed()
 	}
 }
 

@@ -124,19 +124,32 @@ check "spawn with a place" ntwctl spawn --workspace 3 --app-id one foot --app-id
 check "spawn through a server" ntwctl spawn --workspace 3 --app-id two --no-focus "footclient -s $dir/foot.sock --app-id two"
 check "spawn floating" ntwctl spawn --workspace 4 --app-id three --floating "sleep 0.5; foot --app-id three"
 if wait_for 15 sh -c "[ \$(grep -c 'launch: app_id=' '$log') -eq 3 ]"; then pass "the windows were placed"; else fail "the windows were placed"; fi
-# Titles change with the shell's prompt; compare the commands. The
-# server's window has the server's command: put the client's there, as a
-# user would.
+# Titles change with the shell's prompt; compare the commands. A window
+# keeps the command that spawn was given (footclient), as its process is
+# not always the one to start again.
 places() { ntwctl session | grep '^ntwctl ' | grep -v ' --app-id foot '; }
-places | sed "s#foot --server=$dir/foot.sock#footclient -s $dir/foot.sock --app-id two#" >"$dir/session"
+places >"$dir/session"
 check "session lists them in order" sh -c "[ \"\$(sed 's/.*--app-id \([a-z]*\) .*/\1/' '$dir/session' | tr '\n' ' ')\" = 'one two three ntwctl workspace 1 ' ]"
 check "session keeps the current tab and floating" sh -c "grep -q 'workspace 3 --app-id one .foot' '$dir/session' && grep -q 'app-id two --no-focus' '$dir/session' && grep -q 'workspace 4 --app-id three --floating' '$dir/session'"
 check "close the windows" sh -c 'ntwctl workspace 3 && ntwctl close && sleep 0.5 && ntwctl close && ntwctl workspace 4 && ntwctl close && sleep 0.5'
 check "they are gone" sh -c "! ntwctl session | grep -q -e 'app-id one' -e 'app-id two' -e 'app-id three'"
 check "run the session" sh "$dir/session"
 if wait_for 15 sh -c "[ \$(grep -c 'launch: app_id=' '$log') -eq 6 ]"; then pass "the windows came back"; else fail "the windows came back"; fi
-places | sed "s#foot --server=$dir/foot.sock#footclient -s $dir/foot.sock --app-id two#" >"$dir/session2"
+places >"$dir/session2"
 check "in the same places" diff "$dir/session" "$dir/session2"
+
+# "session autosave" keeps a file up to date.
+refuse "autosave wants an absolute path" ntwctl session autosave saved
+check "autosave" ntwctl session autosave "$dir/saved"
+saved_is_current() {
+	ntwctl session | grep '^ntwctl ' >"$dir/now"
+	grep '^ntwctl ' "$dir/saved" | cmp -s - "$dir/now"
+}
+if saved_is_current; then pass "the file has the windows"; else fail "the file has the windows"; fi
+check "change something" sh -c 'ntwctl workspace 3 && ntwctl tab next && ntwctl tab move workspace 5'
+if saved_is_current; then fail "the change is not saved at once"; else pass "the change is not saved at once"; fi
+if wait_for 5 saved_is_current; then pass "the change is saved"; else fail "the change is saved"; fi
+check "back to workspace 1" ntwctl workspace 1
 
 # Outputs. The backend decides which output it puts at the left; L is
 # that one, R the other.
@@ -206,6 +219,7 @@ else
 	fail "ntw exited after ntwctl exit"
 	kill -9 "$pid" 2>/dev/null
 fi
+if [ -e "$dir/saved" ]; then fail "a clean exit removes the autosave file"; else pass "a clean exit removes the autosave file"; fi
 if grep -qE "$crash" "$log"; then
 	fail "no crash in the log"
 else
