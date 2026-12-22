@@ -142,10 +142,7 @@ func drawBlocks(img *image.RGBA, blocks []Block, f *Font, st StatusStyle) {
 func TextWidth(s string, f *Font) int {
 	var w fixed.Int26_6
 	for _, r := range s {
-		adv, ok := f.faceFor(r).GlyphAdvance(r)
-		if ok {
-			w += adv
-		}
+		w += f.glyph(r).width
 	}
 	return w.Ceil()
 }

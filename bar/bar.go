@@ -4,8 +4,6 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
-
-	"golang.org/x/image/math/fixed"
 )
 
 // padding is the space above and below the text, and before it in a tab.
@@ -89,22 +87,18 @@ func Render(width int, tabs []Tab, f *Font, st Style) *image.RGBA {
 	return img
 }
 
-// drawText draws s with its baseline at (x, y), choosing a face for each
-// character.
+// drawText draws s with its baseline at (x, y).
 func drawText(dst *image.RGBA, x, y int, s string, f *Font, c color.Color) {
 	src := image.NewUniform(c)
-	dot := fixed.P(x, y)
-	limit := fixed.I(dst.Rect.Max.X)
 	for _, r := range s {
-		if dot.X >= limit {
+		if x >= dst.Rect.Max.X {
 			return
 		}
-		fc := f.faceFor(r)
-		dr, mask, mp, adv, ok := fc.Glyph(dot, r)
-		if ok {
-			draw.DrawMask(dst, dr.Intersect(dst.Rect), src, image.Point{}, mask, mp.Add(dr.Intersect(dst.Rect).Min.Sub(dr.Min)), draw.Over)
-		}
-		dot.X += adv
+		g := f.glyph(r)
+		dot := image.Pt(x, y)
+		dr := g.mask.Rect.Add(dot).Intersect(dst.Rect)
+		draw.DrawMask(dst, dr, src, image.Point{}, &g.mask, dr.Min.Sub(dot), draw.Over)
+		x += g.adv.Round()
 	}
 }
 

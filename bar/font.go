@@ -4,6 +4,8 @@ package bar
 
 import (
 	"fmt"
+	"image"
+	"image/draw"
 	"math"
 	"os"
 	"os/exec"
@@ -13,6 +15,7 @@ import (
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/opentype"
 	"golang.org/x/image/font/sfnt"
+	"golang.org/x/image/math/fixed"
 )
 
 // Font is a list of faces tried in order for every character: the first
@@ -32,6 +35,8 @@ type Font struct {
 	// pixels at 96 DPI, are multiplied by it (px), so a bar drawn for a
 	// scaled output keeps its proportions.
 	scale float64
+	// glyphs are the characters drawn so far (glyph).
+	glyphs map[rune]*glyph
 }
 
 // px converts a length in pixels at 96 DPI to pixels at the font's DPI;
@@ -178,7 +183,7 @@ func (f *Font) AtDPI(dpi float64) (*Font, error) {
 func (f *Font) SizePt() float64 { return f.sizePt }
 
 func newFont(sfnts []*sfnt.Font, sizePt, dpi float64) (*Font, error) {
-	f := &Font{sfnts: sfnts, sizePt: sizePt, scale: dpi / 96}
+	f := &Font{sfnts: sfnts, sizePt: sizePt, scale: dpi / 96, glyphs: map[rune]*glyph{}}
 	for _, sf := range sfnts {
 		fc, err := opentype.NewFace(sf, &opentype.FaceOptions{
 			Size:    sizePt,
@@ -224,8 +229,52 @@ func parseFcMatch(family, out string) (Match, int, error) {
 	return Match{Requested: family, File: f[0], Family: f[2]}, index, nil
 }
 
+// glyph is one character as the font draws it.
+type glyph struct {
+	mask image.Alpha // its shape, around a dot at (0, 0); empty for none
+	adv  fixed.Int26_6
+	// width is adv as TextWidth counts it: 0 when no face has the
+	// character.
+	width fixed.Int26_6
+}
+
+// maxGlyphs bounds the cache of glyph: far more than the bars show at a
+// time, a few hundred bytes each. Titles can hold any character, so the
+// cache would otherwise grow as long as ntw runs.
+const maxGlyphs = 2048
+
+// glyph returns r as the first face that has it draws it. Each character
+// is rasterized once and then kept: reading its outline and filling it
+// takes most of the time of drawing a bar, and a bar is drawn again each
+// time a title or the clock changes.
+//
+// One shape serves every position, as the text always starts on a whole
+// pixel and full hinting rounds the advances to whole pixels.
+func (f *Font) glyph(r rune) *glyph {
+	if g, ok := f.glyphs[r]; ok {
+		return g
+	}
+	g := &glyph{}
+	fc := f.faceFor(r)
+	dr, mask, mp, adv, ok := fc.Glyph(fixed.Point26_6{}, r)
+	g.adv = adv
+	if ok && !dr.Empty() {
+		// The face draws the next glyph into the same mask: copy it.
+		g.mask = *image.NewAlpha(dr)
+		draw.Draw(&g.mask, dr, mask, mp, draw.Src)
+	}
+	if adv, ok := fc.GlyphAdvance(r); ok {
+		g.width = adv
+	}
+	if len(f.glyphs) >= maxGlyphs {
+		clear(f.glyphs)
+	}
+	f.glyphs[r] = g
+	return g
+}
+
 // faceFor returns the first face that has a glyph for r, or the first face
-// when none has (it then draws its "missing glyph" box).
+// when none has.
 func (f *Font) faceFor(r rune) font.Face {
 	var buf sfnt.Buffer
 	for _, fc := range f.faces {

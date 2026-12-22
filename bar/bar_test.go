@@ -1,12 +1,15 @@
 package bar
 
 import (
+	"bytes"
 	"image"
 	"image/color"
+	"image/draw"
 	"testing"
 
 	"golang.org/x/image/font/gofont/gomono"
 	"golang.org/x/image/font/gofont/goregular"
+	"golang.org/x/image/math/fixed"
 )
 
 func testFont(t *testing.T) *Font {
@@ -217,5 +220,59 @@ func TestMatchSubstituted(t *testing.T) {
 		if got := (Match{Requested: c.req, Family: c.fam}).Substituted(); got != c.want {
 			t.Errorf("%q -> %q: %v", c.req, c.fam, got)
 		}
+	}
+}
+
+// The kept glyphs must look exactly as the face draws them at each
+// position; the bars were drawn that way before the glyphs were kept.
+func TestGlyphsMatchTheFace(t *testing.T) {
+	const text = "Wa jg.1 あ é"
+	base := testFont(t)
+	for _, dpi := range []float64{96, 120, 192} {
+		f, err := base.AtDPI(dpi)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Cut off on every side, as titles and buttons are.
+		clip := image.Rect(8, 6, 70, 18)
+		for _, x := range []int{3, 10, 41} {
+			got := image.NewRGBA(image.Rect(0, 0, 100, 30))
+			drawText(got.SubImage(clip).(*image.RGBA), x, 17, text, f, color.White)
+
+			want := image.NewRGBA(got.Rect)
+			dot := fixed.P(x, 17)
+			for _, r := range text {
+				dr, mask, mp, adv, ok := f.faceFor(r).Glyph(dot, r)
+				if ok {
+					in := dr.Intersect(clip)
+					draw.DrawMask(want, in, image.White, image.Point{}, mask, mp.Add(in.Min.Sub(dr.Min)), draw.Over)
+				}
+				dot.X += adv
+			}
+			if !bytes.Equal(got.Pix, want.Pix) {
+				t.Errorf("dpi %g, x %d: the text differs", dpi, x)
+			}
+		}
+	}
+}
+
+func TestGlyphCacheIsBounded(t *testing.T) {
+	f := testFont(t)
+	for r := rune(0x4e00); r < 0x4e00+3*maxGlyphs; r++ {
+		f.glyph(r)
+	}
+	if n := len(f.glyphs); n > maxGlyphs {
+		t.Errorf("%d glyphs kept, want at most %d", n, maxGlyphs)
+	}
+}
+
+func BenchmarkRender(b *testing.B) {
+	f, err := NewFont([][]byte{gomono.TTF, goregular.TTF}, []int{0, 0}, 12, 96)
+	if err != nil {
+		b.Fatal(err)
+	}
+	tabs := []Tab{{Title: "~/src/ntw - nvim compositor/view.go", Focused: true}, {Title: "README.md - browser"}}
+	for b.Loop() {
+		Render(1920, tabs, f, DefaultStyle)
 	}
 }
