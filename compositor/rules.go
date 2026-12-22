@@ -121,6 +121,17 @@ func placementFor(rules []rule, appID, title string) placement {
 	return p
 }
 
+// launched adds what the options of "spawn" say.
+func (p *placement) launched(l launch) {
+	if l.workspace != 0 {
+		p.workspace = l.workspace
+	}
+	if l.floating {
+		yes := true
+		p.floating = &yes
+	}
+}
+
 // cmdRules lists the rules, one per line, as they were given.
 func cmdRules(s *Server, _ []string) (string, error) {
 	var lines []string

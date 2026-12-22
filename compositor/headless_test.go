@@ -194,6 +194,8 @@ func TestHeadlessScaleAndPower(t *testing.T) {
 // testView is a window for the tests: it records what ntw asks of it.
 type testView struct {
 	title, appID string
+	pid          int
+	dialog       bool
 
 	area       box // from Configure
 	configured int
@@ -208,6 +210,8 @@ type testView struct {
 
 func (v *testView) Title() string            { return v.title }
 func (v *testView) AppID() string            { return v.appID }
+func (v *testView) PID() int                 { return v.pid }
+func (v *testView) Dialog() bool             { return v.dialog }
 func (v *testView) Close()                   { v.closed = true }
 func (v *testView) Configure(area box)       { v.area = area; v.configured++ }
 func (v *testView) Activate(active bool)     { v.active = active }

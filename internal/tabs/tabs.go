@@ -34,10 +34,21 @@ func (t *List[T]) SelectIndex(i int) bool {
 // Add inserts v right after the current item and makes it current, as sway
 // does for new windows in a tabbed container.
 func (t *List[T]) Add(v T) {
-	if len(t.items) > 0 {
+	t.Insert(t.AfterCurrent(), v, true)
+}
+
+// AfterCurrent is the position where Add puts a new item.
+func (t *List[T]) AfterCurrent() int { return min(t.cur+1, len(t.items)) }
+
+// Insert puts v at position i, 0 to Len. It becomes current when sel is
+// set or when the list was empty; otherwise the current item stays.
+func (t *List[T]) Insert(i int, v T, sel bool) {
+	if sel || len(t.items) == 0 {
+		t.cur = i
+	} else if i <= t.cur {
 		t.cur++
 	}
-	t.items = slices.Insert(t.items, t.cur, v)
+	t.items = slices.Insert(t.items, i, v)
 }
 
 // Remove deletes v. If v was current, the item before it becomes current

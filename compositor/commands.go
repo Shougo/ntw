@@ -5,7 +5,6 @@ import (
 	"log"
 	"os"
 	"os/exec"
-	"strings"
 
 	"github.com/Shougo/ntw/internal/tabs"
 	"github.com/Shougo/ntw/ipc"
@@ -36,7 +35,7 @@ func init() {
 		"bar":                 {"bar status-command [SHELL-COMMAND] | bar mode dock|hide|invisible|toggle | bar font [FAMILY[, FAMILY...]] [SIZE]", cmdBar},
 		"rule":                {"rule [app_id=REGEXP] [title=REGEXP] floating|tab|fullscreen|workspace N", cmdRule},
 		"rules":               {"rules", cmdRules},
-		"spawn":               {"spawn SHELL-COMMAND", cmdSpawn},
+		"spawn":               {"spawn [--workspace N] [--app-id ID] [--floating] [--no-focus] SHELL-COMMAND", cmdSpawn},
 		"setenv":              {"setenv NAME VALUE", cmdSetenv},
 		"unsetenv":            {"unsetenv NAME", cmdUnsetenv},
 		"tab":                 {"tab next|prev|move left|move right|move workspace N", cmdTab},
@@ -80,14 +79,6 @@ func cmdVersion(_ *Server, args []string) (string, error) {
 	if args[0] != fmt.Sprint(ipc.Version) {
 		return "", fmt.Errorf("ntwctl speaks protocol %s, ntw speaks %d; rebuild both", args[0], ipc.Version)
 	}
-	return "", nil
-}
-
-func cmdSpawn(_ *Server, args []string) (string, error) {
-	if len(args) == 0 {
-		return "", fmt.Errorf("want a command")
-	}
-	Spawn(strings.Join(args, " "))
 	return "", nil
 }
 
@@ -146,14 +137,22 @@ func (s *Server) runInit(reload bool) {
 
 // Spawn runs cmd with sh -c and does not wait for it.
 func Spawn(cmd string) {
+	if _, err := startShell(cmd); err != nil {
+		log.Printf("ntw: %s: %v", cmd, err)
+	}
+}
+
+// startShell runs cmd with sh -c, does not wait for it, and returns the
+// shell's process ID.
+func startShell(cmd string) (int, error) {
 	c := exec.Command("/bin/sh", "-c", cmd)
 	c.Stdout = os.Stdout
 	c.Stderr = os.Stderr
 	if err := c.Start(); err != nil {
-		log.Printf("ntw: %s: %v", cmd, err)
-		return
+		return 0, err
 	}
 	go c.Wait() // reap the child
+	return c.Process.Pid, nil
 }
 
 func cmdExit(s *Server, _ []string) (string, error) {

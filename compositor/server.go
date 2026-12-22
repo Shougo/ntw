@@ -112,6 +112,8 @@ type Server struct {
 
 	ws      tabs.Workspaces[View]
 	focused View
+	// launches are the programs whose windows "spawn" places.
+	launches launches
 	// layerFocus is a layer surface that has the keyboard instead of
 	// focused, such as a launcher.
 	layerFocus *layerSurface

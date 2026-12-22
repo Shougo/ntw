@@ -57,6 +57,14 @@ func (w *Workspaces[T]) AddTo(n int, v T) {
 	w.list[w.index(n)].Add(v)
 }
 
+// Tabs returns the tabs of workspace n (1-based); 0 or an invalid n means
+// the current workspace.
+func (w *Workspaces[T]) Tabs(n int) *List[T] { return &w.list[w.index(n)] }
+
+// Floats returns the floating windows of workspace n, as Tabs, from the
+// bottom to the top.
+func (w *Workspaces[T]) Floats(n int) []T { return w.floats[w.index(n)] }
+
 // index is the index of workspace n (1-based); 0 or an invalid n means the
 // current workspace.
 func (w *Workspaces[T]) index(n int) int {

@@ -13,6 +13,10 @@ import "unsafe"
 type View interface {
 	Title() string
 	AppID() string
+	// PID is the process that opened the window; 0 when unknown.
+	PID() int
+	// Dialog says whether the view is a dialog of another window.
+	Dialog() bool
 	Close()
 	// Configure places the view at area's top-left corner in the layout
 	// and asks the client to use area's size.
@@ -170,9 +174,12 @@ func (v *xdgView) handleMap() {
 	}
 	debugf("map: app_id=%q title=%q floating=%v workspace=%d",
 		v.AppID(), v.Title(), v.floating, p.workspace)
-	if v.floating {
+	switch l := s.launchOf(v); {
+	case l != nil:
+		s.addLaunched(v, *l, p.workspace)
+	case v.floating:
 		s.addFloatView(v, p.workspace)
-	} else {
+	default:
 		s.addView(v, p.workspace)
 	}
 	// Asked before mapping to be fullscreen on another output
@@ -258,7 +265,14 @@ func (v *xdgView) handleDestroy() {
 
 func (v *xdgView) Title() string { return C.GoString(v.tl.title) }
 func (v *xdgView) AppID() string { return C.GoString(v.tl.app_id) }
-func (v *xdgView) Close()        { C.wlr_xdg_toplevel_send_close(v.tl) }
+func (v *xdgView) Dialog() bool  { return v.tl.parent != nil }
+
+func (v *xdgView) PID() int {
+	var pid C.pid_t
+	C.wl_client_get_credentials(C.wl_resource_get_client(v.tl.resource), &pid, nil, nil)
+	return int(pid)
+}
+func (v *xdgView) Close() { C.wlr_xdg_toplevel_send_close(v.tl) }
 
 func (v *xdgView) Configure(area box) {
 	v.area = area
@@ -347,9 +361,14 @@ func shouldFloat(tl *C.struct_wlr_xdg_toplevel) bool {
 			(c.min_width == c.max_width || c.min_height == c.max_height))
 }
 
-// placement is what the rules say about v now.
+// placement is what the rules say about v now, and the "spawn" that
+// started it, which knows better.
 func (v *xdgView) placement() placement {
-	return placementFor(v.s.rules, v.AppID(), v.Title())
+	p := placementFor(v.s.rules, v.AppID(), v.Title())
+	if l := v.s.launchOf(v); l != nil {
+		p.launched(*l)
+	}
+	return p
 }
 
 // wantFloating says whether v should float: as a rule says, or else by
