@@ -88,6 +88,9 @@ type xdgView struct {
 	listed listedToplevel
 }
 
+// allEdges tells a window that it is tiled on every side.
+const allEdges = C.WLR_EDGE_TOP | C.WLR_EDGE_BOTTOM | C.WLR_EDGE_LEFT | C.WLR_EDGE_RIGHT
+
 func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
 	v := &xdgView{s: s, tl: tl}
 	s.views[tl] = v
@@ -99,36 +102,7 @@ func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
 	C.wlr_scene_node_set_enabled(&v.tree.node, false)
 
 	surf := tl.base.surface
-	v.sigs.on(&surf.events._map, func(unsafe.Pointer) {
-		// Judge floating again at map, as sway does: toolkits such as
-		// GTK send the minimum and maximum size only after the first
-		// commit, and the app_id and title may have arrived since.
-		p := v.placement()
-		if p.fullscreen && !v.fullscreen {
-			v.SetFullscreen(true)
-		}
-		switch want := v.wantFloating(p); {
-		case v.fullscreen && v.floating:
-			v.SetFloating(false, 0, 0)
-		case !v.fullscreen && want && !v.floating:
-			v.SetFloating(true, 0, 0)
-		case !want && v.floating:
-			v.SetFloating(false, 0, 0)
-		}
-		debugf("map: app_id=%q title=%q floating=%v workspace=%d",
-			v.AppID(), v.Title(), v.floating, p.workspace)
-		if v.floating {
-			s.addFloatView(v, p.workspace)
-		} else {
-			s.addView(v, p.workspace)
-		}
-		// Asked before mapping to be fullscreen on another output
-		// (wl-mirror --fullscreen-output): pinned there.
-		if o := s.pinTarget(v.tl.requested.fullscreen_output); v.fullscreen && o != nil {
-			s.pin(v, o)
-		}
-		v.listed.add(v)
-	})
+	v.sigs.on(&surf.events._map, func(unsafe.Pointer) { v.handleMap() })
 	v.sigs.on(&surf.events.unmap, func(unsafe.Pointer) {
 		debugf("unmap: app_id=%q", v.AppID())
 		v.listed.remove()
@@ -137,50 +111,16 @@ func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
 	v.sigs.on(&surf.events.commit, func(unsafe.Pointer) { v.handleCommit() })
 	v.sigs.on(&tl.events.destroy, func(unsafe.Pointer) { v.handleDestroy() })
 
-	// xdg-shell requires a configure in reply to these requests even if
+	// xdg-shell requires a configure in reply to this request even if
 	// the state does not change. Every window already fills the space
 	// between the bars, so a maximize request only gets the current
 	// state again.
-	reply := func(unsafe.Pointer) {
-		if v.tl.base.initialized {
-			C.wlr_xdg_surface_schedule_configure(v.tl.base)
-		}
-	}
-	v.sigs.on(&tl.events.request_maximize, reply)
-	// A fullscreen request (F11 in a browser, a video player) is granted,
-	// as sway does. Before the first commit the request is only recorded:
-	// handleCommit applies it.
-	v.sigs.on(&tl.events.request_fullscreen, func(unsafe.Pointer) {
-		if !v.tl.base.initialized {
-			return
-		}
-		on := bool(v.tl.requested.fullscreen)
-		// Fullscreen on another output than the tabs' (wl-mirror):
-		// pinned there.
-		if o := s.pinTarget(v.tl.requested.fullscreen_output); on && o != nil &&
-			(s.ws.Contains(v) || s.pinnedOutput(v) != nil) {
-			s.pin(v, o)
-			return
-		}
-		// Leaving fullscreen, or going fullscreen among the tabs: a
-		// pinned window rejoins the tabs first.
-		if p := s.pinnedOutput(v); p != nil {
-			s.unpin(p)
-			if !on {
-				return
-			}
-		}
-		if s.ws.Contains(v) {
-			// Fullscreen is for tabs: a floating window that asks for it
-			// becomes the current tab first.
-			if on && v.floating {
-				s.setFloating(v, false)
-			}
-			s.setFullscreen(v, on)
-		} else {
-			v.SetFullscreen(on)
+	v.sigs.on(&tl.events.request_maximize, func(unsafe.Pointer) {
+		if tl.base.initialized {
+			C.wlr_xdg_surface_schedule_configure(tl.base)
 		}
 	})
+	v.sigs.on(&tl.events.request_fullscreen, func(unsafe.Pointer) { v.handleRequestFullscreen() })
 
 	// Clients with their own title bars ask to be moved or resized when
 	// it is dragged. Only floating windows can be.
@@ -201,14 +141,82 @@ func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
 	})
 
 	// The bar shows the title (or the app_id when there is no title).
-	v.sigs.on(&tl.events.set_title, func(unsafe.Pointer) {
+	renamed := func(unsafe.Pointer) {
 		v.listed.update(v)
 		s.updateBar()
-	})
-	v.sigs.on(&tl.events.set_app_id, func(unsafe.Pointer) {
-		v.listed.update(v)
-		s.updateBar()
-	})
+	}
+	v.sigs.on(&tl.events.set_title, renamed)
+	v.sigs.on(&tl.events.set_app_id, renamed)
+}
+
+// handleMap makes the window a tab or a floating window, as the rules and
+// the window itself ask.
+func (v *xdgView) handleMap() {
+	s := v.s
+	// Judge floating again at map, as sway does: toolkits such as
+	// GTK send the minimum and maximum size only after the first
+	// commit, and the app_id and title may have arrived since.
+	p := v.placement()
+	if p.fullscreen && !v.fullscreen {
+		v.SetFullscreen(true)
+	}
+	switch want := v.wantFloating(p); {
+	case v.fullscreen && v.floating:
+		v.SetFloating(false, 0, 0)
+	case !v.fullscreen && want && !v.floating:
+		v.SetFloating(true, 0, 0)
+	case !want && v.floating:
+		v.SetFloating(false, 0, 0)
+	}
+	debugf("map: app_id=%q title=%q floating=%v workspace=%d",
+		v.AppID(), v.Title(), v.floating, p.workspace)
+	if v.floating {
+		s.addFloatView(v, p.workspace)
+	} else {
+		s.addView(v, p.workspace)
+	}
+	// Asked before mapping to be fullscreen on another output
+	// (wl-mirror --fullscreen-output): pinned there.
+	if o := s.pinTarget(v.tl.requested.fullscreen_output); v.fullscreen && o != nil {
+		s.pin(v, o)
+	}
+	v.listed.add(v)
+}
+
+// handleRequestFullscreen grants a fullscreen request (F11 in a browser, a
+// video player), as sway does. Before the first commit the request is only
+// recorded: handleCommit applies it.
+func (v *xdgView) handleRequestFullscreen() {
+	s := v.s
+	if !v.tl.base.initialized {
+		return
+	}
+	on := bool(v.tl.requested.fullscreen)
+	// Fullscreen on another output than the tabs' (wl-mirror):
+	// pinned there.
+	if o := s.pinTarget(v.tl.requested.fullscreen_output); on && o != nil &&
+		(s.ws.Contains(v) || s.pinnedOutput(v) != nil) {
+		s.pin(v, o)
+		return
+	}
+	// Leaving fullscreen, or going fullscreen among the tabs: a
+	// pinned window rejoins the tabs first.
+	if p := s.pinnedOutput(v); p != nil {
+		s.unpin(p)
+		if !on {
+			return
+		}
+	}
+	if s.ws.Contains(v) {
+		// Fullscreen is for tabs: a floating window that asks for it
+		// becomes the current tab first.
+		if on && v.floating {
+			s.setFloating(v, false)
+		}
+		s.setFullscreen(v, on)
+	} else {
+		v.SetFullscreen(on)
+	}
 }
 
 func (v *xdgView) handleCommit() {
@@ -249,8 +257,7 @@ func (v *xdgView) handleCommit() {
 	// The first configure decides the size the client maps with. Tell it
 	// that it is tiled on every edge, as sway does for tabbed windows, so
 	// it drops shadows and rounded corners.
-	C.wlr_xdg_toplevel_set_tiled(v.tl,
-		C.WLR_EDGE_TOP|C.WLR_EDGE_BOTTOM|C.WLR_EDGE_LEFT|C.WLR_EDGE_RIGHT)
+	C.wlr_xdg_toplevel_set_tiled(v.tl, allEdges)
 	// A client may ask for fullscreen before it maps (mpv --fs), or a
 	// rule may.
 	if wantFull {
@@ -400,8 +407,7 @@ func (v *xdgView) SetFloating(on bool, w, h int) {
 		C.wlr_xdg_toplevel_set_tiled(v.tl, 0)
 		v.requestSize(w, h)
 	} else {
-		C.wlr_xdg_toplevel_set_tiled(v.tl,
-			C.WLR_EDGE_TOP|C.WLR_EDGE_BOTTOM|C.WLR_EDGE_LEFT|C.WLR_EDGE_RIGHT)
+		C.wlr_xdg_toplevel_set_tiled(v.tl, allEdges)
 	}
 }
 
@@ -532,74 +538,6 @@ func (v *xdgView) SetFullscreen(on bool) {
 	// This also schedules the configure the request needs.
 	C.wlr_xdg_toplevel_set_fullscreen(v.tl, C.bool(on))
 	v.listed.setFullscreen(on)
-}
-
-// xdgPopup is a menu or tooltip. It is drawn in its parent's scene tree, so
-// it shows and hides together with the parent view.
-type xdgPopup struct {
-	p    *C.struct_wlr_xdg_popup
-	sigs listeners
-}
-
-func newXDGPopup(s *Server, p *C.struct_wlr_xdg_popup) {
-	// A layer surface's popup has no parent yet when xdg-shell announces
-	// it; the layer surface announces it again once it has one.
-	if p.parent == nil {
-		return
-	}
-	var parentTree *C.struct_wlr_scene_tree
-	if parent := C.wlr_xdg_surface_try_from_wlr_surface(p.parent); parent != nil && parent.data != nil {
-		parentTree = (*C.struct_wlr_scene_tree)(parent.data)
-	} else if t := layerTreeOf(p.parent); t != nil {
-		parentTree = t
-	} else {
-		return
-	}
-	p.base.data = unsafe.Pointer(C.wlr_scene_xdg_surface_create(parentTree, p.base))
-
-	pp := &xdgPopup{p: p}
-	pp.sigs.on(&p.base.surface.events.commit, func(unsafe.Pointer) {
-		if pp.p.base.initial_commit {
-			s.unconstrainPopup(pp.p)
-			C.wlr_xdg_surface_schedule_configure(pp.p.base)
-		}
-	})
-	// GTK moves its menus after they appear (xdg_popup.reposition); the
-	// new position must be kept on screen too.
-	pp.sigs.on(&p.events.reposition, func(unsafe.Pointer) {
-		s.unconstrainPopup(pp.p)
-	})
-	pp.sigs.on(&p.events.destroy, func(unsafe.Pointer) {
-		pp.sigs.removeAll()
-	})
-}
-
-// unconstrainPopup keeps a menu inside the output, flipping or sliding
-// it as its positioner allows, instead of letting it run off the screen.
-func (s *Server) unconstrainPopup(p *C.struct_wlr_xdg_popup) {
-	if s.primary == nil {
-		return
-	}
-	// The box is given in the coordinates of the root surface the popup
-	// chain hangs from: a window or a layer surface.
-	root := p.parent
-	for root != nil {
-		pp := C.wlr_xdg_popup_try_from_wlr_surface(root)
-		if pp == nil {
-			break
-		}
-		root = pp.parent
-	}
-	if root == nil {
-		return
-	}
-	sx, sy, ok := surfaceOrigin(root)
-	if !ok {
-		return
-	}
-	a := s.primary.box()
-	b := box{a.x - sx, a.y - sy, a.w, a.h}.wlr()
-	C.wlr_xdg_popup_unconstrain_from_box(p, &b)
 }
 
 // viewOf returns the view a surface belongs to: the toplevel itself, one
