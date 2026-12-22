@@ -82,8 +82,12 @@ their programs again, each on its workspace and with the tabs in the same
 order. Save it when the windows are where you want them at login:
 
 ```sh
-ntwctl session > ~/.config/ntw/session
+mkdir -p ~/.local/state/ntw
+ntwctl session > ~/.local/state/ntw/session
 ```
+
+The file belongs to one machine; `~/.config/ntw` can be shared between
+several.
 
 `examples/init` runs that file at login, but not on reload. Each window is
 one line, made to be edited. A window opened by such a line keeps its
