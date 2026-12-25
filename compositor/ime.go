@@ -329,8 +329,8 @@ func (r *imeRelay) placePopups() {
 		cursor = boxOf(rect)
 		cursor.x += sx
 		cursor.y += sy
-		if r.s.primary != nil {
-			area = r.s.primary.box()
+		if o := r.s.outputOf(t.ti.focused_surface); o != nil {
+			area = o.box()
 		}
 	}
 	for _, ip := range r.popups {
