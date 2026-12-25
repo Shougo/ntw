@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // These tests run ntw's Server on wlroots' headless backend, as the
@@ -544,4 +545,63 @@ func TestHeadlessFloatingWindowOverTab(t *testing.T) {
 	if v, _ := s.floatAt(area.x+1, area.y+1); v != nil {
 		t.Errorf("floatAt outside the dialog = %v", v)
 	}
+}
+
+// An open menu has the keyboard to itself until it closes. It must close
+// when the screen is locked, or the password goes to its program, and when
+// another window gets the focus.
+func TestHeadlessMenusClose(t *testing.T) {
+	s, _ := newHeadlessServer(t, 1)
+	a, b := &testView{title: "a"}, &testView{title: "b"}
+	s.addView(a, 0)
+	s.addView(b, 0)
+
+	s.startTestGrab()
+	s.showCurrent()
+	if !s.keyboardGrabbed() {
+		t.Error("the menu closed though the focus stayed")
+	}
+	run(t, s, "tab", "next")
+	if s.keyboardGrabbed() {
+		t.Error("the menu stayed open on a hidden tab")
+	}
+
+	s.startTestGrab()
+	s.setLocked(true)
+	if s.keyboardGrabbed() {
+		t.Error("the menu kept the keyboard on the lock screen")
+	}
+	s.startTestGrab() // opened late, by a program that was slow
+	s.refocusKeyboard()
+	if s.keyboardGrabbed() {
+		t.Error("a menu took the keyboard from the lock screen")
+	}
+	s.setLocked(false)
+}
+
+// A window that stops floating while it is dragged stays in its place as
+// a tab.
+func TestHeadlessDragEndsWithFloating(t *testing.T) {
+	s, _ := newHeadlessServer(t, 1)
+	v := &testView{title: "a", floating: true, geom: box{0, 0, 200, 100}}
+	s.addFloatView(v, 0)
+	s.cursor.beginMove(v)
+	run(t, s, "floating", "disable")
+	if s.cursor.mode != grabNone {
+		t.Error("the tab still follows the pointer")
+	}
+}
+
+// A status command whose output makes no sense is ended, so that the same
+// command starts again on reload.
+func TestHeadlessStatusCommandNonsense(t *testing.T) {
+	s, _ := newHeadlessServer(t, 1)
+	run(t, s, "bar", "status-command", `echo '{"version":1}'; echo '[ nonsense'; exec cat /dev/zero`)
+	for range 100 {
+		if s.status.hasExited() {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Error("the command still runs")
 }
