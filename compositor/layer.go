@@ -68,7 +68,9 @@ func (s *Server) addLayerSurface(ls *C.struct_wlr_layer_surface_v1) {
 
 	surf := ls.surface
 	l.sigs.on(&surf.events._map, func(unsafe.Pointer) {
-		if l.ls.current.keyboard_interactive != C.ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE {
+		// As in sway, a desktop below the windows does not take the
+		// keyboard when it appears, only when it is clicked.
+		if l.keyboard() != layerKeysNone && l.aboveWindows() {
 			s.focusLayer(l)
 		}
 		s.arrangeLayers(l.out)
@@ -93,6 +95,14 @@ func (l *layerSurface) handleCommit() {
 	if ls.current.layer != l.layer {
 		l.layer = ls.current.layer
 		C.wlr_scene_node_reparent(&l.scene.tree.node, l.s.layers[l.layer])
+	}
+	if ls.surface.mapped && ls.current.committed&C.WLR_LAYER_SURFACE_V1_STATE_KEYBOARD_INTERACTIVITY != 0 {
+		switch l.keyboard() {
+		case layerKeysNone:
+			l.s.unfocusLayer(l)
+		case layerKeysExclusive:
+			l.s.focusLayer(l)
+		}
 	}
 	// The first commit wants a configure; later ones only when the
 	// anchor, size, margins or exclusive zone changed.
@@ -171,27 +181,107 @@ func layerOrder(ls []layerInfo) []int {
 
 // destroyLayers closes the layer surfaces of an output that goes away.
 func (o *output) destroyLayers() {
-	for _, l := range slices.Clone(o.layers) {
+	layers := o.layers
+	o.layers = nil // nobody finds one that is destroyed already
+	for _, l := range layers {
 		l.out = nil
 		C.wlr_layer_surface_v1_destroy(l.ls)
 	}
-	o.layers = nil
+}
+
+// layerKeys says how a layer surface wants the keyboard.
+type layerKeys int
+
+const (
+	layerKeysNone layerKeys = iota
+	// layerKeysOnDemand: like a window, it gets the keyboard when it
+	// appears or is clicked, and loses it when a window is.
+	layerKeysOnDemand
+	// layerKeysExclusive: it has the keyboard as long as it is there.
+	layerKeysExclusive
+)
+
+func (l *layerSurface) keyboard() layerKeys {
+	switch l.ls.current.keyboard_interactive {
+	case C.ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE:
+		return layerKeysNone
+	case C.ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE:
+		// Below the windows the protocol leaves the choice to ntw: the
+		// windows could otherwise never be typed in.
+		if l.aboveWindows() {
+			return layerKeysExclusive
+		}
+	}
+	return layerKeysOnDemand
+}
+
+func (l *layerSurface) aboveWindows() bool {
+	return l.ls.current.layer >= C.ZWLR_LAYER_SHELL_V1_LAYER_TOP
 }
 
 // focusLayer gives the keyboard to a layer surface that asks for it (a
 // launcher, a lock screen helper). Windows keep their place; the keyboard
-// returns to the window when the surface goes away.
+// returns to the window when the surface goes away. An exclusive surface
+// yields only to another one.
 func (s *Server) focusLayer(l *layerSurface) {
+	if f := s.layerFocus; f == l ||
+		(f != nil && f.keyboard() == layerKeysExclusive && l.keyboard() != layerKeysExclusive) {
+		return
+	}
 	s.layerFocus = l
+	s.closeMenus()
 	s.refocusKeyboard()
 }
 
+// unfocusLayer takes the keyboard from l, which goes away or no longer
+// wants it: another exclusive surface gets it, or else the window.
 func (s *Server) unfocusLayer(l *layerSurface) {
 	if s.layerFocus != l {
 		return
 	}
 	s.layerFocus = nil
+	for _, o := range s.outputs {
+		for _, x := range o.layers {
+			if x == l || !x.ls.surface.mapped || x.keyboard() != layerKeysExclusive {
+				continue
+			}
+			if f := s.layerFocus; f == nil || x.ls.current.layer > f.ls.current.layer {
+				s.layerFocus = x
+			}
+		}
+	}
+	s.closeMenus()
 	s.refocusKeyboard()
+}
+
+// dropLayerFocus gives the keyboard back to the window when a layer
+// surface has it only on demand, as the user turns to a window.
+func (s *Server) dropLayerFocus() {
+	if l := s.layerFocus; l != nil && l.keyboard() != layerKeysExclusive {
+		s.unfocusLayer(l)
+	}
+}
+
+// layerOf returns the layer surface that surf belongs to: the surface
+// itself, one of its subsurfaces or one of its popups. nil for none.
+func (s *Server) layerOf(surf *C.struct_wlr_surface) *layerSurface {
+	if surf = rootSurface(surf); surf == nil {
+		return nil
+	}
+	ls := C.wlr_layer_surface_v1_try_from_wlr_surface(surf)
+	if ls == nil {
+		return nil
+	}
+	o := s.outputs[ls.output]
+	if o == nil {
+		return nil
+	}
+	for _, l := range o.layers {
+		if l.ls == ls {
+			return l
+		}
+	}
+	return nil
 }
 
 // layerTreeOf returns the scene tree of a layer shell surface, for its

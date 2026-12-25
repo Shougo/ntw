@@ -144,8 +144,12 @@ func (s *Server) focus(v View) {
 		s.focused.Activate(false)
 	}
 	s.focused = v
-	// The keys now belong to another window: a menu of the old one closes.
+	// The keys now belong to another window: a menu of the old one closes,
+	// and an on-demand layer surface gives them up.
 	s.closeMenus()
+	if v != nil {
+		s.dropLayerFocus()
+	}
 	if v == nil {
 		debugf("focus: none")
 		s.refocusKeyboard()

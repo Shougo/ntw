@@ -72,3 +72,17 @@ func (s *Server) unconstrainPopup(p *C.struct_wlr_xdg_popup) {
 	b := box{a.x - sx, a.y - sy, a.w, a.h}.wlr()
 	C.wlr_xdg_popup_unconstrain_from_box(p, &b)
 }
+
+// rootSurface returns the window or layer surface that surf belongs to,
+// through subsurfaces and popups; nil when a popup has no parent.
+func rootSurface(surf *C.struct_wlr_surface) *C.struct_wlr_surface {
+	for surf != nil {
+		surf = C.wlr_surface_get_root_surface(surf)
+		p := C.wlr_xdg_popup_try_from_wlr_surface(surf)
+		if p == nil {
+			break
+		}
+		surf = p.parent
+	}
+	return surf
+}

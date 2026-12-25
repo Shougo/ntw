@@ -107,8 +107,13 @@ func newCursor(s *Server) *cursor {
 		// A click on another window (a floating one, or the tab under
 		// a floating one) gives it the focus.
 		surf, _, _ := s.surfaceAt(float64(c.wlr.x), float64(c.wlr.y))
-		if v := s.viewOf(surf); v != nil && v != s.focused {
-			s.focusView(v)
+		if v := s.viewOf(surf); v != nil {
+			s.dropLayerFocus()
+			if v != s.focused {
+				s.focusView(v)
+			}
+		} else if l := s.layerOf(surf); l != nil && l.keyboard() != layerKeysNone {
+			s.focusLayer(l)
 		}
 		C.wlr_seat_pointer_notify_button(s.seat, ev.time_msec, ev.button, ev.state)
 	})

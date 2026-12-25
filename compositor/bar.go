@@ -239,6 +239,9 @@ func (s *Server) barTargetAt(lx, ly int) (barTarget, bool) {
 }
 
 func (s *Server) activateBarTarget(t barTarget) {
+	if t != (barTarget{}) {
+		s.dropLayerFocus()
+	}
 	switch {
 	case t.tab > 0:
 		s.selectTab(t.tab - 1)
