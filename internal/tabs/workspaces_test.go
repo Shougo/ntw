@@ -247,3 +247,21 @@ func TestWorkspacesContains(t *testing.T) {
 		t.Error("removed view still contained")
 	}
 }
+
+// With no tab left, the keyboard goes to the top floating window: there is
+// nothing else on screen.
+func TestFocusFloatWithoutTabs(t *testing.T) {
+	var w Workspaces[string]
+	w.Add("tab")
+	w.AddFloat("dlg")
+	w.FocusTab()
+	w.Remove("tab")
+	if v, _ := w.Focused(); v != "dlg" {
+		t.Errorf("focused %q after the last tab closed, want dlg", v)
+	}
+	w.MoveCurrentTo(2)
+	w.SwitchTo(2)
+	if v, _ := w.Focused(); v != "dlg" {
+		t.Errorf("focused %q on workspace 2, want dlg", v)
+	}
+}

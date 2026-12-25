@@ -128,10 +128,10 @@ func (w *Workspaces[T]) IsFloat(v T) bool {
 }
 
 // Focused returns the window with the keyboard on the current workspace:
-// the top floating window when it has the focus, the current tab
-// otherwise.
+// the top floating window when it has the focus or there is no tab, the
+// current tab otherwise.
 func (w *Workspaces[T]) Focused() (T, bool) {
-	if fs := w.floats[w.cur]; w.floatFocus[w.cur] && len(fs) > 0 {
+	if fs := w.floats[w.cur]; len(fs) > 0 && (w.floatFocus[w.cur] || w.Current().Len() == 0) {
 		return fs[len(fs)-1], true
 	}
 	return w.Current().Current()
