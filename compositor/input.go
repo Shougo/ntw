@@ -138,6 +138,11 @@ func (k *keyboard) handleKey(ev *C.struct_wlr_keyboard_key_event) {
 		(k.switchVT(ev.keycode) || (!s.locked && k.runBinding(ev.keycode))) {
 		return
 	}
+	if s.locked {
+		// A program may have opened a menu, which takes the keys, since
+		// the screen was locked.
+		s.refocusKeyboard()
+	}
 	// Bindings come first; other keys go to the input method while it
 	// grabs the keyboard, as in sway.
 	if g := s.ime.grabFor(k); g != nil {

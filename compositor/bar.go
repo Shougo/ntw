@@ -196,6 +196,9 @@ func (s *Server) barWorkspaces() ([]bar.Workspace, []int) {
 // reports whether the press was on a bar.
 func (s *Server) barClick(lx, ly int) bool {
 	t, onBar := s.barTargetAt(lx, ly)
+	if onBar {
+		s.closeMenus() // as a click on any other window does
+	}
 	s.activateBarTarget(t)
 	return onBar
 }

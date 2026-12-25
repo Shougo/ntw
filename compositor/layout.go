@@ -144,6 +144,8 @@ func (s *Server) focus(v View) {
 		s.focused.Activate(false)
 	}
 	s.focused = v
+	// The keys now belong to another window: a menu of the old one closes.
+	s.closeMenus()
 	if v == nil {
 		debugf("focus: none")
 		s.refocusKeyboard()
@@ -155,13 +157,32 @@ func (s *Server) focus(v View) {
 	s.refocusKeyboard()
 }
 
+// closeMenus closes the menu that has grabbed the input, if any. While it
+// is open, wlroots sends every key to the program that opened it, whichever
+// surface ntw gives the keyboard to. A drag and drop, which is a grab too,
+// goes on: it may switch tabs on its way.
+func (s *Server) closeMenus() {
+	if !s.dragging() {
+		s.endGrabs()
+	}
+}
+
+// endGrabs takes the pointer and the keyboard back from a menu or a drag
+// and drop, which ends with it.
+func (s *Server) endGrabs() {
+	C.wlr_seat_pointer_end_grab(s.seat)
+	C.wlr_seat_keyboard_end_grab(s.seat)
+}
+
 // refocusKeyboard gives the keyboard to the layer surface that asked for
 // it, or else to the focused view.
 func (s *Server) refocusKeyboard() {
 	var surf *C.struct_wlr_surface
 	switch {
 	case s.locked:
-		// Only the locker gets keys while locked.
+		// Only the locker gets keys while locked, not a menu that was
+		// open: the password would go to its program.
+		s.endGrabs()
 		if surf = s.lockSurfaceFocus(); surf == nil {
 			C.wlr_seat_keyboard_notify_clear_focus(s.seat)
 			return

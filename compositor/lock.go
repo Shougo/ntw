@@ -144,6 +144,9 @@ func (s *Server) setLocked(on bool) {
 	// pointer focus.
 	s.showCurrent()
 	// showCurrent moves the keyboard only when the focused window
+		// The window under the pointer keeps it while a button is held;
+		// not across a lock.
+		C.wlr_seat_pointer_notify_clear_focus(s.seat)
 	// changes, and across a lock it usually does not: give the keys to
 	// the locker (or to no one until it shows a surface) when locking,
 	// and back to the window when unlocking.
