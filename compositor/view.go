@@ -129,7 +129,7 @@ func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
 	// Clients with their own title bars ask to be moved or resized when
 	// it is dragged. Only floating windows can be.
 	v.sigs.on(&tl.events.request_move, func(unsafe.Pointer) {
-		if v.floating && s.cursor != nil {
+		if v.floating && s.cursor.mayGrab(v) {
 			s.focusView(v)
 			s.cursor.grabButton = 0 // the client's own button press
 			s.cursor.beginMove(v)
@@ -137,7 +137,7 @@ func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
 	})
 	v.sigs.on(&tl.events.request_resize, func(data unsafe.Pointer) {
 		ev := (*C.struct_wlr_xdg_toplevel_resize_event)(data)
-		if v.floating && s.cursor != nil && ev.edges != 0 {
+		if v.floating && ev.edges != 0 && s.cursor.mayGrab(v) {
 			s.focusView(v)
 			s.cursor.grabButton = 0
 			s.cursor.beginResize(v, uint32(ev.edges))

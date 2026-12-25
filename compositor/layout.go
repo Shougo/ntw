@@ -269,6 +269,8 @@ func (s *Server) setFloating(v View, on bool) {
 	if !s.ws.SetFloating(v, on) {
 		return
 	}
+	// A tab cannot be moved or resized with the pointer.
+	s.cursor.dropGrabOf(v)
 	w, h := 0, 0
 	if a, ok := s.viewBox(); ok && on {
 		w, h = a.w/2, a.h/2

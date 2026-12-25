@@ -234,6 +234,24 @@ func (c *cursor) dropGrab() {
 	c.grabView = nil
 }
 
+// dropGrabOf ends a grab on v, which is no longer a floating window.
+func (c *cursor) dropGrabOf(v View) {
+	if c != nil && c.mode != grabNone && c.grabView == v {
+		c.dropGrab()
+	}
+}
+
+// mayGrab says whether v may start a move or resize now, as the program
+// asks: while a button pressed on the window is held. A request that comes
+// after the release would leave the window hanging on the pointer.
+func (c *cursor) mayGrab(v View) bool {
+	if c == nil || c.mode != grabNone || c.s.locked || c.s.dragging() {
+		return false
+	}
+	ps := &c.s.seat.pointer_state
+	return ps.button_count > 0 && c.s.viewOf(ps.focused_surface) == v
+}
+
 // cancelGrab ends a grab on v, which is going away.
 func (c *cursor) cancelGrab(v View) {
 	if c.mode != grabNone && c.grabView == v {
@@ -285,14 +303,14 @@ func (c *cursor) pointerMoved(timeMsec C.uint32_t) {
 	// during drag and drop, which needs the surface under the pointer.
 	if _, edges := c.s.floatAt(int(c.wlr.x), int(c.wlr.y)); edges != 0 && !c.s.dragging() {
 		c.setImage(resizeCursor(edges))
-		// The notify variant, so that a drag and drop hears of it too:
-		// dropping on a bar must not drop into the window left before.
 		C.wlr_seat_pointer_notify_clear_focus(c.s.seat)
 		return
 	}
 	surf, sx, sy := c.s.surfaceAt(float64(c.wlr.x), float64(c.wlr.y))
 	if surf == nil {
 		c.setImage("default")
+		// The notify variant, so that a drag and drop hears of it too:
+		// dropping on a bar must not drop into the window left before.
 		C.wlr_seat_pointer_notify_clear_focus(c.s.seat)
 		return
 	}

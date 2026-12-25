@@ -31,6 +31,7 @@ func (s *Server) pin(v View, o *output) {
 		p.pinned = nil
 	}
 	s.unpin(o) // one window per output
+	s.cursor.dropGrabOf(v)
 	if v.Floating() {
 		v.SetFloating(false, 0, 0)
 	}
