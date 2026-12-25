@@ -100,6 +100,11 @@ func (s *Server) setStatusCommand(command string) error {
 		err := bar.ReadStatus(stdout, st.post)
 		if err != nil {
 			log.Printf("ntw: status command: %v", err)
+			// Nobody reads its output any more: end it, or it would
+			// wait for that forever, and "reload" would take it for
+			// running.
+			stdout.Close()
+			st.kill()
 		}
 		// Clear the status when the program ends or writes nonsense,
 		// so stale text does not stay on the bar.
@@ -129,6 +134,14 @@ func (st *statusCommand) hasExited() bool {
 	return st.exited
 }
 
+// kill ends the program, unless it has exited: its process ID may belong
+// to another program by now.
+func (st *statusCommand) kill() {
+	if !st.hasExited() {
+		syscall.Kill(-st.cmd.Process.Pid, syscall.SIGTERM)
+	}
+}
+
 // take quiets the bell and returns the latest blocks, if any arrived.
 // Updates in between are skipped: only the newest is drawn.
 func (st *statusCommand) take() ([]bar.Block, bool) {
@@ -147,7 +160,7 @@ func (st *statusCommand) take() ([]bar.Block, bool) {
 func (st *statusCommand) stop() {
 	C.wl_event_source_remove(st.source)
 	st.handle.Delete()
-	syscall.Kill(-st.cmd.Process.Pid, syscall.SIGTERM)
+	st.kill()
 	st.stdin.Close()
 	// The reader goroutine may still post until the program is gone; a
 	// closed bell ignores it.
