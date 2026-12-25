@@ -100,7 +100,9 @@ func (pc *pointerConstraints) sendRelative(ev *C.struct_wlr_pointer_motion_event
 
 // constrain returns the part of a movement by (dx, dy) the active
 // constraint allows: none when the pointer is locked, as far as the
-// region's edge when it is confined.
+// region's edge when it is confined. A pointer that is outside the region,
+// as when the program confines it to a part of its window, moves freely
+// until it is inside.
 func (pc *pointerConstraints) constrain(dx, dy float64) (float64, float64) {
 	if pc == nil || pc.active == nil {
 		return dx, dy
@@ -114,7 +116,7 @@ func (pc *pointerConstraints) constrain(dx, dy float64) (float64, float64) {
 	var nx, ny C.double
 	if !C.wlr_region_confine(&c.region, C.double(sx), C.double(sy),
 		C.double(sx+dx), C.double(sy+dy), &nx, &ny) {
-		return 0, 0
+		return dx, dy
 	}
 	return float64(nx) - sx, float64(ny) - sy
 }
