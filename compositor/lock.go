@@ -121,6 +121,11 @@ func (sl *sessionLock) addSurface(ls *C.struct_wlr_session_lock_surface_v1) {
 // place puts the surface over its output and gives it the output's size.
 func (lsf *lockSurface) place(o *output) {
 	b := o.box()
+	if b.w == 0 || b.h == 0 {
+		// Just disabled: no buffer has this size, and the locker must
+		// not die of it. It takes the surface away by itself.
+		return
+	}
 	C.wlr_scene_node_set_position(&lsf.tree.node, C.int(b.x), C.int(b.y))
 	C.wlr_session_lock_surface_v1_configure(lsf.ls, C.uint32_t(b.w), C.uint32_t(b.h))
 }
@@ -139,14 +144,14 @@ func (s *Server) setLocked(on bool) {
 	s.paintLock()
 	if s.cursor != nil && on {
 		s.cursor.dropGrab()
+		// The window under the pointer keeps it while a button is held;
+		// not across a lock.
+		C.wlr_seat_pointer_notify_clear_focus(s.seat)
 	}
 	// showCurrent restores the top layer's state, the focus and the
 	// pointer focus.
 	s.showCurrent()
 	// showCurrent moves the keyboard only when the focused window
-		// The window under the pointer keeps it while a button is held;
-		// not across a lock.
-		C.wlr_seat_pointer_notify_clear_focus(s.seat)
 	// changes, and across a lock it usually does not: give the keys to
 	// the locker (or to no one until it shows a surface) when locking,
 	// and back to the window when unlocking.

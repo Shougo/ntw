@@ -127,7 +127,7 @@ func (l *layerSurface) handleDestroy() {
 // zone, such as a panel, are placed first and shrink that area; the
 // others are then placed within what is left, as sway does.
 func (s *Server) arrangeLayers(o *output) {
-	if o == nil { // the output is going away
+	if o == nil || o.lo == nil { // the output is going away or disabled
 		return
 	}
 	full := o.box().wlr()
