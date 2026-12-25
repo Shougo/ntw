@@ -5,6 +5,7 @@ package compositor
 import "C"
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"slices"
@@ -188,26 +189,32 @@ func (s *Server) enableOutputs(c outputCommand) error {
 	if err := checkOutputPlan(plans); err != nil {
 		return err
 	}
+	var errs []error
 	for _, o := range targets {
 		if o.disabled == !on {
 			continue
 		}
-		o.disabled = !on
 		if on {
+			// An output that does not turn on stays out of use:
+			// otherwise the tabs could move to it, out of sight.
 			if err := s.applyOutput(o, true, 0); err != nil {
-				return err
+				errs = append(errs, err)
+				continue
 			}
+			o.disabled = false
 			s.addToLayout(o)
 			s.outputChanged(o)
 		} else {
+			o.disabled = true
 			s.removeFromLayout(o)
 			if err := s.applyOutput(o, false, 0); err != nil {
-				return err
+				errs = append(errs, err)
 			}
 		}
 	}
+	// Whatever failed, the tabs must be on an output in use.
 	s.updatePrimary()
-	return nil
+	return errors.Join(errs...)
 }
 
 // layoutChanged follows outputs moving in the layout: one was added,
