@@ -111,6 +111,11 @@ func newXDGView(s *Server, tl *C.struct_wlr_xdg_toplevel) {
 		debugf("unmap: app_id=%q", v.AppID())
 		v.listed.remove()
 		s.removeView(v)
+		// It may map again, as a new window as far as the client knows.
+		v.fullscreen = false
+		v.userPlaced = false
+		v.resizeStart = nil
+		v.urgent = false
 	})
 	v.sigs.on(&surf.events.commit, func(unsafe.Pointer) { v.handleCommit() })
 	v.sigs.on(&tl.events.destroy, func(unsafe.Pointer) { v.handleDestroy() })
@@ -231,6 +236,13 @@ func (v *xdgView) handleCommit() {
 	// their own size.
 	p := v.placement()
 	wantFull := bool(v.tl.requested.fullscreen) || p.fullscreen
+	// wlroots keeps these from before when a window maps a second time.
+	if !wantFull && bool(v.tl.scheduled.fullscreen) {
+		C.wlr_xdg_toplevel_set_fullscreen(v.tl, false)
+	}
+	if v.tl.scheduled.resizing {
+		C.wlr_xdg_toplevel_set_resizing(v.tl, false)
+	}
 	if !wantFull && v.wantFloating(p) {
 		v.SetFloating(true, 0, 0)
 		return
