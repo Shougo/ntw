@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"sync"
+	"time"
 
 	"github.com/Shougo/ntw/internal/doorbell"
 )
@@ -91,6 +92,8 @@ func (s *Server) accept() {
 			if errors.Is(err, net.ErrClosed) {
 				return
 			}
+			// Such as too many open files: it lasts, so do not spin.
+			time.Sleep(100 * time.Millisecond)
 			continue
 		}
 		go s.serve(c)
