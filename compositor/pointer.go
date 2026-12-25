@@ -203,7 +203,7 @@ func (c *cursor) beginGrab(v View, mode grabMode) {
 	c.grabX, c.grabY = float64(c.wlr.x), float64(c.wlr.y)
 	c.grabBox = v.Geometry()
 	// The window does not see the pointer while it is dragged.
-	C.wlr_seat_pointer_clear_focus(c.s.seat)
+	C.wlr_seat_pointer_notify_clear_focus(c.s.seat)
 }
 
 func (c *cursor) beginMove(v View) {
@@ -285,13 +285,15 @@ func (c *cursor) pointerMoved(timeMsec C.uint32_t) {
 	// during drag and drop, which needs the surface under the pointer.
 	if _, edges := c.s.floatAt(int(c.wlr.x), int(c.wlr.y)); edges != 0 && !c.s.dragging() {
 		c.setImage(resizeCursor(edges))
-		C.wlr_seat_pointer_clear_focus(c.s.seat)
+		// The notify variant, so that a drag and drop hears of it too:
+		// dropping on a bar must not drop into the window left before.
+		C.wlr_seat_pointer_notify_clear_focus(c.s.seat)
 		return
 	}
 	surf, sx, sy := c.s.surfaceAt(float64(c.wlr.x), float64(c.wlr.y))
 	if surf == nil {
 		c.setImage("default")
-		C.wlr_seat_pointer_clear_focus(c.s.seat)
+		C.wlr_seat_pointer_notify_clear_focus(c.s.seat)
 		return
 	}
 	if surf != c.s.seat.pointer_state.focused_surface {

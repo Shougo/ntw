@@ -26,6 +26,16 @@ func (s *Server) initDragAndDrop() {
 		drag := (*C.struct_wlr_drag)(data)
 		// A drag that ended without moving afterwards left its target.
 		s.hoverTarget = barTarget{}
+		var end *listener
+		end = listen(&drag.events.destroy, func(unsafe.Pointer) {
+			end.remove()
+			// No window gets the keyboard during a drag: give it to the
+			// one that has the focus now, as the drag may have switched
+			// tabs.
+			if !s.shuttingDown {
+				s.refocusKeyboard()
+			}
+		})
 		if drag.icon == nil {
 			return
 		}
