@@ -77,9 +77,12 @@ func main() {
 		compositor.Spawn(*startup)
 	}
 
-	// Ctrl-C in the parent terminal ends the session cleanly.
+	// Ctrl-C in the parent terminal ends the session cleanly. So does the
+	// end of the login session (poweroff, loginctl terminate-session):
+	// systemd sends SIGTERM and right after it SIGHUP, which must not cut
+	// the cleanup short.
 	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	go func() {
 		<-sig
 		s.Terminate()

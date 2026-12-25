@@ -220,6 +220,27 @@ else
 	kill -9 "$pid" 2>/dev/null
 fi
 if [ -e "$dir/saved" ]; then fail "a clean exit removes the autosave file"; else pass "a clean exit removes the autosave file"; fi
+
+# At poweroff systemd sends SIGTERM and right after it SIGHUP: that is a
+# clean exit too.
+rm -f "$NTW_SMOKE_ENV"
+./ntw -d -c test/smoke-init >>"$log" 2>&1 &
+pid=$!
+if wait_for 15 test -f "$NTW_SMOKE_ENV"; then
+	. "$NTW_SMOKE_ENV"
+	check "autosave in a second run" ntwctl session autosave "$dir/saved2"
+	check "the autosave file is there" test -e "$dir/saved2"
+	kill -TERM "$pid"
+	kill -HUP "$pid"
+	wait "$pid"
+	status=$?
+	if [ "$status" -eq 0 ]; then pass "SIGTERM and SIGHUP end ntw cleanly"; else fail "SIGTERM and SIGHUP end ntw cleanly: $status"; fi
+	if [ -e "$dir/saved2" ]; then fail "that removes the autosave file"; else pass "that removes the autosave file"; fi
+else
+	fail "ntw started a second time"
+	kill -9 "$pid" 2>/dev/null
+fi
+
 if grep -qE "$crash" "$log"; then
 	fail "no crash in the log"
 else
