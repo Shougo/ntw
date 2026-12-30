@@ -144,7 +144,7 @@ settings or a lid switch, can check it:
 
 ```sh
 if [ "$WLR_BACKENDS" != headless ]; then
-	c 'output eDP-1 scale 1.5'
+	c output eDP-1 scale 1.5
 fi
 ```
 
