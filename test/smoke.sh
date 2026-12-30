@@ -14,6 +14,8 @@ export NTW_SMOKE_ENV=$dir/env
 export PATH=$PWD:$PATH
 export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_HEADLESS_OUTPUTS=2
 unset WAYLAND_DISPLAY DISPLAY NTW_SOCK
+# As after logging in on a console.
+export XDG_SESSION_TYPE=tty
 
 failed=0
 # A Go panic, a runtime error, or a signal in C code (wlroots).
@@ -98,6 +100,8 @@ refuse "unknown commands are refused" ntwctl frobnicate
 check "setenv" ntwctl setenv NTW_SMOKE_VAR 'a b'
 check "spawn sees it" ntwctl spawn "printf %s \"\$NTW_SMOKE_VAR\" > '$dir/env1'"
 if wait_for 5 grep -qx 'a b' "$dir/env1"; then pass "the value arrived"; else fail "the value arrived: $(cat "$dir/env1" 2>&1)"; fi
+check "spawn printing the session type" ntwctl spawn "echo \"\$XDG_SESSION_TYPE\" > '$dir/env3'"
+if wait_for 5 grep -qx wayland "$dir/env3"; then pass "programs see a Wayland session"; else fail "programs see a Wayland session: $(cat "$dir/env3" 2>&1)"; fi
 check "unsetenv" ntwctl unsetenv NTW_SMOKE_VAR
 check "spawn no longer sees it" ntwctl spawn "printf %s \"\${NTW_SMOKE_VAR-unset}\" > '$dir/env2'"
 if wait_for 5 grep -qx unset "$dir/env2"; then pass "the value is gone"; else fail "the value is gone: $(cat "$dir/env2" 2>&1)"; fi

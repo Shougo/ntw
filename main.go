@@ -64,7 +64,10 @@ func main() {
 	// xdg-desktop-portal-wlr for screen sharing. Nested, the parent's
 	// values are kept.
 	setDefaultEnv("XDG_CURRENT_DESKTOP", "ntw:wlroots")
-	setDefaultEnv("XDG_SESSION_TYPE", "wayland")
+	// Not a default: started from a console, the variable is there and
+	// says "tty". Electron and Chromium then take the session for an X11
+	// one and look for an X server.
+	os.Setenv("XDG_SESSION_TYPE", "wayland")
 	log.Printf("ntw: running on WAYLAND_DISPLAY=%s", sock)
 
 	if err := s.ListenIPC(); err != nil {
