@@ -63,9 +63,19 @@ last frame:
 | `tearing refused` | the GPU driver refused this frame, which was shown the usual way; it does while a visible mouse cursor moves |
 | `tearing unsupported` | the GPU driver cannot do it at all |
 
-If it stays at `refused` or `unsupported`, start ntw with the environment
-variable `WLR_DRM_NO_ATOMIC=1`: some drivers can do it only through the
-older kernel interface.
+If it stays at `refused`, the way wlroots or the graphics library talks to
+the driver may be in the way. Intel (seen on Tiger Lake) needs ntw started
+with both of these:
+
+```sh
+WLR_DRM_NO_ATOMIC=1 WLR_DRM_NO_MODIFIERS=1 ntw
+```
+
+The first uses the older kernel interface, where the cursor is set apart
+from the picture; it turns explicit sync (linux-drm-syncobj) off. With
+the second, frames are not compressed in memory, which takes more memory
+bandwidth. Leave them out when you do not need tearing. At `unsupported`,
+try the first alone.
 
 ## Bar font
 
