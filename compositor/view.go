@@ -37,6 +37,9 @@ type View interface {
 	Floating() bool
 	SetFloating(on bool, w, h int)
 	PlaceFloating(area box)
+	// WantsTearing says whether the view, when it covers an output, asks
+	// for its frames to be shown at once (see tearing.go).
+	WantsTearing() bool
 	// Raise puts the view above its siblings in the scene.
 	Raise()
 
@@ -84,7 +87,8 @@ type xdgView struct {
 	resizeStart *box
 	resizeEdges uint32
 	urgent      bool
-	area        box // a tab's area, from the last Configure
+	tearing     *bool // what a rule says; nil: as the window asks
+	area        box   // a tab's area, from the last Configure
 	sizeSent    sizeRequest
 
 	sigs listeners
@@ -166,6 +170,7 @@ func (v *xdgView) handleMap() {
 	// GTK send the minimum and maximum size only after the first
 	// commit, and the app_id and title may have arrived since.
 	p := v.placement()
+	v.tearing = p.tearing
 	if p.fullscreen && !v.fullscreen {
 		v.SetFullscreen(true)
 	}

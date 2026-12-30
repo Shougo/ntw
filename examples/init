@@ -71,6 +71,9 @@ c rule app_id=^$ title=^$ floating
 c rule app_id=^xdg-desktop-portal-gtk$ floating
 # c rule app_id=^firefox$ workspace 2
 # c workspace 2 name web
+# Let X11 games started by Steam show their frames at once when fullscreen
+# (see "Tearing" in the README); it also needs "output ... tearing on".
+# c rule app_id=^steam_app_ tearing on
 
 # Outputs. Names come from "ntwctl output".
 # c output eDP-1 scale 1.25
@@ -78,6 +81,8 @@ c rule app_id=^xdg-desktop-portal-gtk$ floating
 # with a monitor plugged in or not. To show them on an external monitor
 # whenever it is plugged in instead:
 # c output HDMI-A-1 primary
+# Let fullscreen games that ask for it show their frames at once.
+# c output "*" tearing on
 # Stop using the laptop screen while the lid is closed. Disabling the
 # last output in use is refused, so without a monitor nothing happens.
 # c bindswitch lid:on output eDP-1 disable

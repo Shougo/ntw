@@ -82,6 +82,9 @@ type Server struct {
 	// outputScales are the scales "output NAME scale" set, by output
 	// name or "*", applied again to outputs plugged in later.
 	outputScales map[string]float64
+	// outputTearing says which outputs may tear, by output name or "*".
+	outputTearing map[string]bool
+	tearingMgr    *C.struct_wlr_tearing_control_manager_v1
 	// preferredPrimary is the output "output NAME primary" chose.
 	preferredPrimary string
 	// outputMgr serves wlr-output-management (kanshi, wdisplays).

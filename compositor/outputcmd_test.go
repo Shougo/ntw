@@ -11,8 +11,13 @@ func TestParseOutputCommand(t *testing.T) {
 	if err != nil || c.power != powerToggle || !c.matches("HDMI-A-1") {
 		t.Fatalf("power: %+v, %v", c, err)
 	}
+	c, err = parseOutputCommand([]string{"eDP-1", "tearing", "on"})
+	if err != nil || c.tearing == nil || !*c.tearing || c.scale != 0 || c.power != powerNone {
+		t.Fatalf("tearing: %+v, %v", c, err)
+	}
 	for _, args := range [][]string{
 		{"eDP-1"},
+		{"eDP-1", "tearing", "maybe"},
 		{"eDP-1", "scale", "0.1"},
 		{"eDP-1", "scale", "big"},
 		{"eDP-1", "power", "maybe"},

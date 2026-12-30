@@ -47,6 +47,8 @@ func (s *Server) initProtocols() {
 		c.image = ""
 	})
 
+	s.tearingMgr = C.wlr_tearing_control_manager_v1_create(s.display, 1)
+
 	s.toplevelMgr = C.wlr_foreign_toplevel_manager_v1_create(s.display)
 	s.toplevelList = C.wlr_ext_foreign_toplevel_list_v1_create(s.display, 1)
 }

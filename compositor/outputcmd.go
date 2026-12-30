@@ -13,11 +13,12 @@ import (
 //	output                       list the outputs
 //	output NAME|* power on|off|toggle
 //	output NAME|* scale FACTOR   e.g. 1, 1.25, 2
+//	output NAME|* tearing on|off let fullscreen games tear (tearing.go)
 //	output NAME primary          show the tabs and bars on NAME
 //	output NAME|* enable|disable use an output or not
 //
-// NAME is an output name such as eDP-1; * is every output. A scale and
-// the primary output are remembered and applied again to an output
+// NAME is an output name such as eDP-1; * is every output. A scale,
+// tearing and the primary output are remembered and applied again to an output
 // plugged in later; power, enable and disable act on the outputs there
 // now. power is for swayidle: windows stay where they are. disable stops
 // using the output: windows move to another one.
@@ -27,6 +28,7 @@ type outputCommand struct {
 	scale   float64 // 0 when the command sets no scale
 	primary bool
 	enable  *bool // nil when the command neither enables nor disables
+	tearing *bool // nil when the command says nothing about tearing
 }
 
 type powerAction int
@@ -63,7 +65,7 @@ func parseOutputCommand(args []string) (outputCommand, error) {
 		return c, nil
 	}
 	if len(args) != 3 {
-		return outputCommand{}, fmt.Errorf("want NAME|* power on|off|toggle, NAME|* scale FACTOR, NAME primary or NAME|* enable|disable")
+		return outputCommand{}, fmt.Errorf("want NAME|* power on|off|toggle, NAME|* scale FACTOR, NAME|* tearing on|off, NAME primary or NAME|* enable|disable")
 	}
 	c := outputCommand{target: args[0]}
 	switch args[1] {
@@ -84,8 +86,14 @@ func parseOutputCommand(args []string) (outputCommand, error) {
 			return c, fmt.Errorf("scale: want a number from %g to %g, not %q", minScale, maxScale, args[2])
 		}
 		c.scale = f
+	case "tearing":
+		on, err := parseOnOff(args[2])
+		if err != nil {
+			return c, fmt.Errorf("tearing: %v", err)
+		}
+		c.tearing = &on
 	default:
-		return c, fmt.Errorf("unknown output setting %q (want power or scale)", args[1])
+		return c, fmt.Errorf("unknown output setting %q (want power, scale or tearing)", args[1])
 	}
 	return c, nil
 }

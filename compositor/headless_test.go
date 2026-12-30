@@ -207,6 +207,7 @@ type testView struct {
 	geom       box // a floating window's box
 	urgent     bool
 	closed     bool
+	tearing    bool
 }
 
 func (v *testView) Title() string            { return v.title }
@@ -221,6 +222,7 @@ func (v *testView) Surface() *wlrSurface     { return nil }
 func (v *testView) Fullscreen() bool         { return v.fullscreen }
 func (v *testView) SetFullscreen(on bool)    { v.fullscreen = on }
 func (v *testView) Floating() bool           { return v.floating }
+func (v *testView) WantsTearing() bool       { return v.tearing }
 func (v *testView) Raise()                   {}
 func (v *testView) Geometry() box            { return v.geom }
 func (v *testView) Limits() sizeLimits       { return sizeLimits{} }

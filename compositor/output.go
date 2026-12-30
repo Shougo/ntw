@@ -29,6 +29,10 @@ func cmdOutput(s *Server, args []string) (string, error) {
 	if c.enable != nil {
 		return "", s.enableOutputs(c)
 	}
+	if c.tearing != nil {
+		s.setTearing(c.target, *c.tearing)
+		return "", nil
+	}
 	if c.scale > 0 {
 		if s.outputScales == nil {
 			s.outputScales = map[string]float64{}
@@ -63,8 +67,8 @@ func cmdOutput(s *Server, args []string) (string, error) {
 
 // listOutputs describes each output on a line: name, size in pixels,
 // position in the layout ("at X,Y", left out for an output that is not in
-// the layout, such as a disabled one), scale, power, and whether windows
-// are shown on it.
+// the layout, such as a disabled one), scale, power, whether windows are
+// shown on it, and, where tearing is allowed, whether it happens.
 func (s *Server) listOutputs() string {
 	var lines []string
 	for _, o := range s.outputs {
@@ -84,6 +88,7 @@ func (s *Server) listOutputs() string {
 		if o == s.primary {
 			line += " primary"
 		}
+		line += o.describeTearing()
 		lines = append(lines, line)
 	}
 	slices.Sort(lines)
@@ -286,6 +291,10 @@ type output struct {
 	// usable is the area layer surfaces with an exclusive zone (a panel)
 	// leave free; zero until the layers are first arranged.
 	usable box
+	// canTear: the GPU driver can show a frame at once; tear is what
+	// became of the last one (tearing.go).
+	canTear bool
+	tear    tearState
 }
 
 // box is a rectangle in layout coordinates.
@@ -362,7 +371,7 @@ func (s *Server) handleNewOutput(wlrOutput *C.struct_wlr_output) {
 		log.Printf("ntw: failed to enable output %s", name)
 	}
 
-	o := &output{s: s, wlr: wlrOutput, name: name}
+	o := &output{s: s, wlr: wlrOutput, name: name, canTear: canTear(wlrOutput)}
 	o.sigs.on(&wlrOutput.events.frame, func(unsafe.Pointer) { o.handleFrame() })
 	o.sigs.on(&wlrOutput.events.present, func(data unsafe.Pointer) {
 		if s.lat != nil {
@@ -439,7 +448,7 @@ func (o *output) handleFrame() {
 		return
 	}
 	seq := o.wlr.commit_seq
-	C.wlr_scene_output_commit(o.scene, nil)
+	o.commitScene()
 	if o.s.lat != nil && o.wlr.commit_seq != seq {
 		o.s.lat.outputCommitted(uint32(o.wlr.commit_seq))
 	}

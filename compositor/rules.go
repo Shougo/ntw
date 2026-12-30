@@ -14,6 +14,7 @@ import (
 //	rule app_id=^mpv$ fullscreen
 //	rule title=^Picture-in-Picture$ floating
 //	rule app_id=^foo$ tab              # never float, even as a dialog
+//	rule app_id=^steam_app_ tearing on # see tearing.go
 //
 // Criteria are Go regular expressions, matched anywhere in the value as
 // sway does (anchor them with ^ and $ to match the whole value). A rule
@@ -25,7 +26,8 @@ import (
 type rule struct {
 	appID, title *regexp.Regexp
 	action       ruleAction
-	workspace    int // for ruleWorkspace, 1-based
+	workspace    int  // for ruleWorkspace, 1-based
+	tearing      bool // for ruleTearing
 	text         string
 }
 
@@ -36,6 +38,7 @@ const (
 	ruleTab
 	ruleFullscreen
 	ruleWorkspace
+	ruleTearing
 )
 
 // parseRule parses the arguments of "rule".
@@ -81,7 +84,16 @@ func parseRule(args []string) (rule, error) {
 			r.workspace = n
 			return r, nil
 		}
-		return r, fmt.Errorf("want floating, tab, fullscreen or workspace N after the criteria")
+		if len(rest) == 2 && rest[0] == "tearing" {
+			on, err := parseOnOff(rest[1])
+			if err != nil {
+				return r, fmt.Errorf("tearing: %v", err)
+			}
+			r.action = ruleTearing
+			r.tearing = on
+			return r, nil
+		}
+		return r, fmt.Errorf("want floating, tab, fullscreen, workspace N or tearing on|off after the criteria")
 	}
 	return r, nil
 }
@@ -92,11 +104,12 @@ func (r rule) matches(appID, title string) bool {
 }
 
 // placement is what the rules say about a window. floating is nil when no
-// rule decides it; workspace is 0 for the current one.
+// rule decides it, and so is tearing; workspace is 0 for the current one.
 type placement struct {
 	floating   *bool
 	fullscreen bool
 	workspace  int
+	tearing    *bool
 }
 
 // placementFor applies every rule matching the window, in order.
@@ -116,6 +129,11 @@ func placementFor(rules []rule, appID, title string) placement {
 			p.fullscreen = true
 		case ruleWorkspace:
 			p.workspace = r.workspace
+		case ruleTearing:
+			p.tearing = &no
+			if r.tearing {
+				p.tearing = &yes
+			}
 		}
 	}
 	return p

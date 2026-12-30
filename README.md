@@ -36,6 +36,37 @@ such as swaybg from the init file (`swaybg -c '#202020' &`, or `-i FILE`).
 supports wlr-output-management, so kanshi, wdisplays and wlr-randr can set
 positions, modes and rotation.
 
+## Tearing
+
+A game can show each frame as soon as it is drawn instead of waiting for
+the next screen refresh. It answers sooner, and the picture shows a seam
+where two frames meet. This is off until you allow it on an output:
+
+```sh
+c output "*" tearing on                 # or one output: eDP-1
+c rule app_id=^steam_app_ tearing on    # X11 games
+```
+
+With the first line, a fullscreen window tears when it asks to
+(wp_tearing_control: usually a Vulkan game with vsync off). X11 programs
+cannot ask, as xwayland-satellite does not pass it on, so the rule does it
+for them; `tearing off` in a rule stops a window that asks. Rules apply
+when a window opens: start the game again after changing one.
+
+`ntwctl output` ends the line of such an output with what became of the
+last frame:
+
+| | |
+|---|---|
+| `tearing idle` | no fullscreen window wants it |
+| `tearing active` | shown at once |
+| `tearing refused` | the GPU driver refused this frame, which was shown the usual way; it does while a visible mouse cursor moves |
+| `tearing unsupported` | the GPU driver cannot do it at all |
+
+If it stays at `refused` or `unsupported`, start ntw with the environment
+variable `WLR_DRM_NO_ATOMIC=1`: some drivers can do it only through the
+older kernel interface.
+
 ## Bar font
 
 The bars use the system's monospace font, then the monospace font

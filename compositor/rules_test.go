@@ -20,6 +20,8 @@ func TestParseRuleErrors(t *testing.T) {
 		{"app_id=foo", "sideways"},           // unknown action
 		{"app_id=foo", "workspace", "11"},    // bad workspace
 		{"app_id=foo", "floating", "please"}, // extra words
+		{"app_id=foo", "tearing"},            // on or off?
+		{"app_id=foo", "tearing", "maybe"},
 	} {
 		if _, err := parseRule(args); err == nil {
 			t.Errorf("parseRule(%q) succeeded", args)
@@ -54,6 +56,19 @@ func TestPlacementFor(t *testing.T) {
 	}
 	if p = placementFor(rules, "mpv", "x"); !p.fullscreen {
 		t.Errorf("mpv: %+v", p)
+	}
+	if p.tearing != nil {
+		t.Errorf("mpv: tearing %v without a rule", *p.tearing)
+	}
+	tearing := []rule{
+		mustRule(t, "app_id=^steam_app_", "tearing", "on"),
+		mustRule(t, "app_id=^steam_app_7$", "tearing", "off"),
+	}
+	if p = placementFor(tearing, "steam_app_42", ""); p.tearing == nil || !*p.tearing {
+		t.Error("steam_app_42: no tearing")
+	}
+	if p = placementFor(tearing, "steam_app_7", ""); p.tearing == nil || *p.tearing {
+		t.Error("steam_app_7: tearing not turned off")
 	}
 	// Both criteria must match.
 	if p = placementFor(rules, "", "splash"); p.floating != nil {
