@@ -198,6 +198,14 @@ func NewServer() (*Server, error) {
 		return nil, errors.New("wlr_renderer_autocreate failed")
 	}
 	C.wlr_renderer_init_wl_display(s.renderer, s.display)
+	// linux-drm-syncobj (explicit sync): a client says which signal of the
+	// GPU ends the drawing of a buffer, instead of leaving it to the
+	// driver to wait, which NVIDIA's does not do reliably. Both the
+	// renderer and the screens must be able to wait for such a signal.
+	if fd := C.wlr_renderer_get_drm_fd(s.renderer); fd >= 0 &&
+		bool(s.renderer.features.timeline) && bool(s.backend.features.timeline) {
+		C.wlr_linux_drm_syncobj_manager_v1_create(s.display, 1, fd)
+	}
 
 	s.allocator = C.wlr_allocator_autocreate(s.backend, s.renderer)
 	if s.allocator == nil {
