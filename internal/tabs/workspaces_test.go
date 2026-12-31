@@ -265,3 +265,18 @@ func TestFocusFloatWithoutTabs(t *testing.T) {
 		t.Errorf("focused %q on workspace 2, want dlg", v)
 	}
 }
+
+func TestAddBehind(t *testing.T) {
+	var w Workspaces[string]
+	w.SwitchTo(NumWorkspaces)
+	// No tab to stay behind: on the next workspace, here the first.
+	w.AddBehind("a")
+	check(t, w.Current(), nil, "")
+	check(t, w.Tabs(1), []string{"a"}, "a")
+	// The current tab stays current, on screen or not.
+	w.AddBehind("b")
+	check(t, w.Tabs(1), []string{"a", "b"}, "a")
+	w.SwitchTo(1)
+	w.AddBehind("c")
+	check(t, w.Current(), []string{"a", "c", "b"}, "a")
+}

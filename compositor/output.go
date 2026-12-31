@@ -477,7 +477,7 @@ func (o *output) handleDestroy() {
 		// tabs would lay out freed nodes.
 		return
 	}
-	s.unpin(o)
+	s.unpinBehind(o)
 	if s.primary == o {
 		s.primary = nil
 	}

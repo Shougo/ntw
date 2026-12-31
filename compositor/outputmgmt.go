@@ -298,7 +298,7 @@ func (s *Server) orderAutoOutputs() {
 // removeFromLayout takes o out of the layout, so the pointer does not
 // wander onto it; a window pinned there goes back to the tabs.
 func (s *Server) removeFromLayout(o *output) {
-	s.unpin(o)
+	s.unpinBehind(o)
 	C.wlr_output_layout_remove(s.layout, o.wlr)
 	o.lo = nil
 }

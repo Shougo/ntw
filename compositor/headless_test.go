@@ -405,11 +405,32 @@ func TestHeadlessPinned(t *testing.T) {
 		t.Error("the primary output is a pin target")
 	}
 
-	// Its output going out of use brings it back as the current tab.
+	// Its output going out of use brings it back to the tabs, but not on
+	// screen: wl-mirror would mirror itself there.
 	run(t, s, "output", right, "disable")
-	if o.pinned != nil || !s.ws.Contains(mirror) || mirror.fullscreen || !mirror.visible {
-		t.Errorf("after disable: pinned=%v in tabs=%v fullscreen=%v",
-			o.pinned != nil, s.ws.Contains(mirror), mirror.fullscreen)
+	if o.pinned != nil || !s.ws.Contains(mirror) || mirror.fullscreen || mirror.visible {
+		t.Errorf("after disable: pinned=%v in tabs=%v fullscreen=%v visible=%v",
+			o.pinned != nil, s.ws.Contains(mirror), mirror.fullscreen, mirror.visible)
+	}
+	if !tab.visible || s.focused != View(tab) {
+		t.Error("after disable: the tab is no longer shown")
+	}
+}
+
+// Without another tab to stay behind, a window whose output goes out of
+// use waits on the next workspace.
+func TestHeadlessPinnedAlone(t *testing.T) {
+	s, out := newHeadlessServer(t, 2)
+	mirror := &testView{title: "wl-mirror"}
+	s.addView(mirror, 0)
+	s.pin(mirror, outputNamed(t, s, out[1]))
+	run(t, s, "output", out[1], "disable")
+	if mirror.visible || s.focused != nil {
+		t.Errorf("after disable: visible=%v focused=%v", mirror.visible, s.focused)
+	}
+	run(t, s, "workspace", "2")
+	if !mirror.visible || s.focused != View(mirror) {
+		t.Error("not shown on workspace 2")
 	}
 }
 

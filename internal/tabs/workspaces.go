@@ -51,6 +51,17 @@ func (w *Workspaces[T]) Step(d int) bool {
 // Add puts v in the current workspace, after its current tab.
 func (w *Workspaces[T]) Add(v T) { w.Current().Add(v) }
 
+// AddBehind puts v where it does not come on screen: after the current tab
+// of the current workspace, which stays the current tab, or, when that
+// workspace has no tab, on the next workspace.
+func (w *Workspaces[T]) AddBehind(v T) {
+	l := w.Current()
+	if l.Len() == 0 {
+		l = &w.list[(w.cur+1)%len(w.list)]
+	}
+	l.Insert(l.AfterCurrent(), v, false)
+}
+
 // AddTo puts v in workspace n (1-based) as its current tab; 0 or an
 // invalid n means the current workspace.
 func (w *Workspaces[T]) AddTo(n int, v T) {
