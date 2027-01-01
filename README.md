@@ -23,6 +23,22 @@ ntw suits a small laptop screen, where even two tiles are too narrow,
 and people who want tabs for every window instead of tiling. It is
 still 0.x, and it is configured with a shell script.
 
+## What ntw does not do
+
+These are left out on purpose:
+
+- **Tiling**, or splitting the screen in any other way. On a small screen
+  a split leaves too little room for the text editor, and with tabs alone
+  ntw is simpler and has fewer settings. Dialogs, and windows you choose,
+  can float over the tab. To see windows side by side, use a tiling
+  compositor such as sway.
+- **XWayland inside ntw.** It would complicate ntw, and
+  xwayland-satellite runs X11 applications from outside.
+- **An RDP server inside ntw.** wrdp is one, and works through the Wayland
+  protocols ntw already has (see "Remote desktop (RDP)").
+- **Wallpaper and background color.** swaybg and other wallpaper programs
+  draw them.
+
 ## Multiple monitors
 
 The tabs and the bar are on one output, the primary one: a laptop's
